@@ -1,0 +1,13 @@
+* text=auto eol=lf
+*.bin binary
+*.ttf binary
+*.png binary
+*.icns binary
+vendor/** -text linguist-vendored
+third_party/** -text linguist-vendored
+licenses/** -text
+internal/packet/data/** -text
+internal/packet/data/lua/vetra-direct.lua text eol=lf
+internal/core/profiles.json linguist-generated
+packaging/web/sites.js linguist-generated
+packaging/components.sha256 linguist-generated

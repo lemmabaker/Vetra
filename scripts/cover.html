@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Vetra for macOS</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+@font-face{font-family:Onest;src:url(../packaging/web/Onest-Variable.ttf) format("truetype");font-weight:100 900}
+*{box-sizing:border-box}
+body{margin:0}
+main{width:1280px;height:588px;position:relative;overflow:hidden;border-radius:33px;color:#f7f7ff;
+ font-family:Onest,sans-serif;background:
+ radial-gradient(ellipse at 38% 115%,#7772bc 1%,transparent 61%),
+ radial-gradient(ellipse at 101% -22%,#686fac,transparent 71%),linear-gradient(130deg,#14151f,#1b1b2b 61%,#0d0e18)}
+main:after{content:'';position:absolute;inset:0;border:1px solid #aeb8db40;border-radius:inherit}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+h1{position:absolute;top:145px;left:55px;display:flex;align-items:center;font-size:99px;line-height:1;font-weight:625;margin:0;letter-spacing:-.068em;gap:14px}
+h1 img{width:128px;height:128px;filter:drop-shadow(1px 14px 20px #0003)}
+p{position:absolute;top:288px;left:69px;display:flex;align-items:center;font-size:22.5px;line-height:1.4;font-weight:500;letter-spacing:-.025em;color:#e3e3f6;margin:0;gap:16px}
+p i{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.6}
+figure{margin:0;position:absolute;top:45px;right:53px;width:676px;height:498px;border-radius:22px;overflow:hidden;
+ box-shadow:0 20px 46px #06061659,0 2px 6px #05061740,0 0 0 1px #0007}
+figure img{display:block;width:100%;height:100%}
+figure:before{content:'';position:absolute;top:10px;left:13px;width:9px;height:9px;border-radius:50%;background:#ff6057;box-shadow:16px 0 #ffbd2d,32px 0 #24c939}
+figure:after{content:'';position:absolute;inset:0;border-radius:inherit;border:1px solid #d5d7ee40}
+@media(prefers-color-scheme:light){
+ main{color:#202034;background:radial-gradient(ellipse at 36% 119%,#bab9fa,transparent 61%),
+ radial-gradient(ellipse at 102% -15%,#b5c5fc,transparent 70%),linear-gradient(138deg,#f8f8ff,#ededff 55%,#dddff7)}
+ p{color:#494a69}figure{box-shadow:0 20px 45px #42417e30,0 3px 5px #42417e26,0 0 0 1px #1f143525}
+ figure:after{border-color:#fff9}
+}
+</style>
+<main>
+ <canvas aria-hidden="true" width="2560" height="1176"></canvas>
+ <h1><img alt="" src="../docs/guide-assets/icon.png">Vetra</h1>
+ <p>macOS 14+ <i></i> Apple Silicon <i></i> Intel</p>
+ <figure>
+  <picture>
+   <source media="(prefers-color-scheme:light)" srcset="../docs/guide-assets/panel-light.png">
+   <img alt="Vetra overview" src="../docs/guide-assets/panel.png">
+  </picture>
+ </figure>
+</main>
+<script>
+const light=matchMedia('(prefers-color-scheme: light)');
+function draw(){
+ const ctx=document.querySelector('canvas').getContext('2d');
+ ctx.setTransform(2,0,0,2,0,0);
+ ctx.clearRect(0,0,1280,588);
+ ctx.fillStyle=light.matches?'#635ab8':'#e0e0ff';
+ for(let j=0;j<=32;j++){
+  const t=j/32;
+  for(let i=0;i<221;i++){
+   const x=i*6+Math.sin(j*.1)*3;
+   const a=407+122*Math.cos((x-64)*.0053);
+   const b=482+80*Math.sin((x-185)*.007)-279/(1+Math.exp(-(x-672)/45));
+   const y=a+(b-a)*t-185/(1+Math.exp(-(x-880)/65));
+   ctx.globalAlpha=(.23+.46*(1-t))*(light.matches?.76:1);
+   ctx.beginPath();ctx.arc(x,y,1.12+.48*(1-t),0,2*Math.PI);ctx.fill();
+  }
+ }
+}
+draw();light.addEventListener('change',draw);
+</script>
+</html>

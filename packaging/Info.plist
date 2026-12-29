@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>ru</string>
+	<key>CFBundleDisplayName</key><string>Vetra</string>
+	<key>CFBundleName</key><string>Vetra</string>
+	<key>CFBundleExecutable</key><string>Vetra</string>
+	<key>CFBundleIconFile</key><string>Vetra.icns</string>
+	<key>CFBundleIdentifier</key><string>org.vetra.community</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>1.11.0</string>
+	<key>CFBundleVersion</key><string>20</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>LSUIElement</key><true/>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Vetra определяет активный сетевой интерфейс и шлюз для локальной обработки исходящих пакетов.</string>
+</dict>
+</plist>

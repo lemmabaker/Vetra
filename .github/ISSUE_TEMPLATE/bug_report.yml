@@ -1,0 +1,35 @@
+name: Проблема в Vetra
+description: Ошибка подключения, установки или интерфейса
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Текст увидят все, у кого есть доступ к репозиторию. При открытии репозитория он может стать публичным. Для уязвимостей используйте приватный канал из SECURITY.md.
+        Уберите IP, названия сетей, личные сайты, токены, имена учётных записей и ссылки с параметрами.
+  - type: input
+    id: version
+    attributes:
+      label: Версии Vetra и macOS, процессор
+      placeholder: Vetra 1.8.2, macOS 15, Apple Silicon
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Что произошло и как повторить
+      description: Укажите приложение, ожидаемый и фактический результат. Для видео полезно разделить запуск, перемотку и качество.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Проверенный отчёт
+      description: По желанию откройте «Журнал» → «Отчёт для GitHub». Прочитайте текст перед вставкой. Не добавляйте сырой журнал, дампы сети и файлы настроек.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Приватность
+      options:
+        - label: Я проверил текст и вложения и убрал личные данные.
+          required: true

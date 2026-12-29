@@ -1,0 +1,17 @@
+name: Предложить улучшение
+description: Сценарий использования или изменение интерфейса
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Что вы хотите сделать
+      description: Опишите задачу без личных доменов, параметров сети и данных учётных записей.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Как проверить результат
+      description: Что должно измениться для пользователя?
+    validations:
+      required: true

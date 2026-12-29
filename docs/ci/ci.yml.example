@@ -1,0 +1,71 @@
+name: Check Vetra
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vetra-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+  GOTELEMETRY: "off"
+  GOFLAGS: -buildvcs=false
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Review inventory and test archive rejection
+        run: |
+          python3 scripts/test-release.py
+          python3 scripts/release_files.py
+          python3 scripts/privacy.py --git-index
+          python3 scripts/source-archive.py
+          python3 scripts/privacy.py build/*-source.zip
+      - name: Check formatting and run tests
+        env:
+          GOPROXY: "off"
+        run: |
+          test -z "$(gofmt -l cmd internal tools)"
+          go vet -mod=vendor ./...
+          go test -mod=vendor -race -shuffle=on -count=1 ./...
+          node --check packaging/web/panel.js
+          node --check scripts/ui-check.js
+
+  mac:
+    needs: checks
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build, verify and initialize without network interception
+        env:
+          GOPROXY: "off"
+        run: |
+          go test -mod=vendor -count=1 ./...
+          go vet -mod=vendor ./...
+          sh scripts/test-native.sh
+          python3 scripts/build.py
+          python3 scripts/test-bundle.py build/*-macOS-universal.zip
+          python3 scripts/privacy.py build/*-macOS-universal.zip
+          build/Vetra.app/Contents/MacOS/Vetra --doctor

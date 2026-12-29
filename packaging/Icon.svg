@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Vetra">
+ <defs>
+  <rect id="tile" x="100" y="100" width="824" height="824" rx="185"/>
+  <linearGradient id="navy" x1=".1" y1="0" x2=".8" y2="1">
+   <stop stop-color="#343644"/><stop offset=".34" stop-color="#222532"/><stop offset=".72" stop-color="#10121a"/><stop offset="1" stop-color="#1b1d2b"/>
+  </linearGradient>
+  <radialGradient id="halo" cx=".62" cy="1.17" r=".82">
+   <stop stop-color="#adaaf5"/><stop offset=".24" stop-color="#8079c8"/><stop offset=".49" stop-color="#585194" stop-opacity=".64"/><stop offset="1" stop-color="#111326" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="sheen" cx=".28" cy="-.18" r=".74">
+   <stop stop-color="#adb5ee" stop-opacity=".51"/><stop offset="1" stop-color="#5a6098" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="purple" x1=".04" y1="0" x2=".95" y2="1">
+   <stop stop-color="#cedbff"/><stop offset=".27" stop-color="#b5bdff"/><stop offset=".57" stop-color="#a995fa"/><stop offset="1" stop-color="#6258bd"/>
+  </linearGradient>
+  <linearGradient id="inner" x1=".1" y1=".1" x2=".82" y2=".92">
+   <stop stop-color="#fafaff"/><stop offset=".62" stop-color="#e8e8fd"/><stop offset="1" stop-color="#a09aca"/>
+  </linearGradient>
+  <linearGradient id="snow" x1=".2" y1=".1" x2=".7" y2=".9">
+   <stop stop-color="white"/><stop offset=".6" stop-color="#f8f8ff"/><stop offset="1" stop-color="#d9dcff"/>
+  </linearGradient>
+  <filter id="large" x="-25%" y="-25%" width="150%" height="170%"><feGaussianBlur stdDeviation="19"/></filter>
+  <path id="left" d="M212 308H318Q375 308 401 360L528 614L451 755Z"/>
+  <path id="center" d="M393 308H480Q533 308 556 355L586 416L512 564Z"/>
+  <path id="right" d="M451 755 651 357Q675 308 732 308H827L623 708Q599 755 546 755Z"/>
+ </defs>
+ <use href="#tile" fill="url(#navy)"/>
+ <use href="#tile" fill="url(#halo)"/>
+ <use href="#tile" fill="url(#sheen)"/>
+ <g transform="translate(-7 -6)">
+  <g fill="#070823" transform="translate(0 23)" opacity=".43" filter="url(#large)"><use href="#left"/><use href="#center"/><use href="#right"/></g>
+  <use href="#center" fill="#8284ad" transform="translate(0 8)"/>
+  <use href="#center" fill="url(#inner)"/>
+  <use href="#left" fill="#5954ad" transform="translate(0 8)"/>
+  <use href="#left" fill="url(#purple)"/>
+  <path d="M212 308H318Q375 308 401 360L528 614" fill="none" stroke="#fff" stroke-opacity=".33" stroke-width="3"/>
+  <path d="M410 677L494 547L531 615 452 756Z" fill="#423578" opacity=".22"/>
+  <use href="#right" fill="#9596bb" transform="translate(0 8)"/>
+  <use href="#right" fill="url(#snow)"/>
+  <path d="M452 753 651 357Q675 308 732 308H827" fill="none" stroke="#fff" stroke-width="3.2" stroke-opacity=".66"/>
+ </g>
+</svg>

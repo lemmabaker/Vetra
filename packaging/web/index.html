@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-src 'none'">
+  <title>Vetra</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="ui.css">
+  <script defer src="icons.js"></script>
+  <script defer src="ribbon.js"></script>
+  <script defer src="sites.js"></script>
+  <script defer src="telegram.js"></script>
+  <script defer src="panel.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <button class="brand plain" aria-label="Vetra, обзор" data-open="home">
+        <svg class="mark" viewBox="0 0 36 32" aria-hidden="true">
+          <defs><linearGradient id="tint" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#abb4fa"/><stop offset="1" stop-color="#9980e8"/></linearGradient></defs>
+          <path fill="url(#tint)" d="M1 4h6.3a5 5 0 0 1 4.5 2.8L19 21.3 14.7 29z"/>
+          <path fill="currentColor" d="M11 4h5.3a4.6 4.6 0 0 1 4.1 2.6l1.5 3.2-4.1 8.3zM14.7 29 25.8 6.7a4.9 4.9 0 0 1 4.4-2.7H35L23.9 26.3a5 5 0 0 1-4.5 2.7z"/>
+        </svg>Vetra
+      </button>
+      <nav class="tabs" aria-label="Разделы">
+        <button data-open="home" aria-current="page">Обзор</button><button data-open="sites">Сайты</button><button id="tgTab" data-open="telegram">Telegram</button><button data-open="log">Журнал</button>
+      </nav>
+      <div class="header-tools">
+        <button class="circle" id="theme" data-icon="sun" aria-label="Сменить тему" title="Сменить тему"></button>
+        <button class="circle" id="preferences" data-open="settings" data-icon="sliders" title="Настройки (⌘,)" aria-label="Настройки"></button>
+      </div>
+    </header>
+    <main>
+      <section id="home" class="page home" aria-label="Обзор">
+        <div class="primary">
+          <div class="hero" id="hero" data-phase="off">
+            <canvas id="ribbon" aria-hidden="true"></canvas>
+            <div class="hero-copy">
+              <h1 id="title" aria-live="polite">Запуск Vetra</h1>
+              <p id="subtitle">Проверяю состояние службы…</p>
+            </div>
+            <div class="hero-actions">
+              <button id="power" class="button filled" disabled><i data-icon="power"></i><span>Включить</span></button>
+              <span class="time" id="duration" hidden></span>
+            </div>
+          </div>
+          <div id="standardPlan" class="plan tile">
+            <button class="plan-top plain" data-open="strategy" id="planOpen">
+              <span class="plan-copy"><strong>Стратегия</strong><span id="planText">Автоподбор</span></span>
+              <span class="circle" data-icon="right"></span>
+            </button>
+            <div id="scanTrack" class="scan-track" hidden><div id="scanBar"></div></div>
+            <div class="plan-bottom">
+              <span id="planInfo">Выбор по результатам проверки</span>
+              <button id="scan" class="small outline" disabled><i data-icon="spark"></i><span>Подобрать</span></button>
+            </div>
+          </div>
+          <div id="trialPlan" class="plan tile" hidden>
+            <div class="plan-copy"><strong id="trialProfile">Проба YouTube</strong><span id="trialClock" role="timer"></span></div>
+            <div class="trial-actions">
+              <button id="cancelTrial" class="small outline" title="Вернуть прежний профиль">Вернуть</button>
+              <button id="nextTrial" class="small outline" title="Ещё один профиль на 90 секунд">Ещё</button>
+              <button id="keepTrial" class="small filled">Оставить</button>
+            </div>
+          </div>
+        </div>
+        <article class="checks tile">
+          <div class="bar"><h2>Доступность</h2><button class="small outline" id="probe" title="Проверить сервисы (⌘R)" disabled><i data-icon="refresh"></i><span>Проверить</span></button></div>
+          <div id="checks" class="check-list"></div>
+          <div class="check-tail">
+            <p id="probeNote" aria-live="polite">При проверке Vetra обращается к сервисам прямо с этого Mac.</p>
+            <button id="probeHelp" class="plain" data-icon="info" aria-label="О проверке" title="Что проверяет Vetra"></button>
+          </div>
+        </article>
+      </section>
+
+      <section id="sites" class="page tile separate" hidden>
+        <div class="bar"><h1>Сайты</h1>
+          <div class="tabs" id="listTabs" aria-label="Списки доменов">
+            <button data-list="include" aria-pressed="true">Мои</button>
+            <button data-list="exclude" aria-pressed="false">Исключения</button>
+            <button data-list="built" aria-pressed="false">Встроенные</button>
+          </div>
+        </div>
+        <p id="listHint" class="muted hint"></p>
+        <form id="domainForm" novalidate>
+          <div class="field">
+            <i data-icon="globe" id="fieldIcon"></i><input id="domain" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" placeholder="Например, example.com" aria-label="Домен сайта" aria-describedby="fieldError">
+          </div>
+          <button type="submit" class="button filled" id="addDomain"><i data-icon="plus"></i>Добавить</button>
+        </form>
+        <div class="inline-error" id="fieldError" role="alert"></div>
+        <div id="siteList" class="site-list scroller"></div>
+        <div class="bottomline"><span id="domainCount"></span><span id="saveNote">Изменения применяются сразу</span></div>
+      </section>
+
+      <section id="telegram" class="page telegram" hidden aria-label="Telegram">
+        <form class="tile tg-form scroller" id="tgForm" autocomplete="off" novalidate>
+          <div class="bar"><h1>Свой VPS</h1>
+            <button type="button" class="circle" id="tgHelp" data-icon="info" aria-label="Что нужно для подключения VPS" title="Требования к серверу"></button>
+          </div>
+          <p class="muted tg-intro">Понадобится доступ по SSH. Устанавливать что-либо на сервер не нужно.</p>
+          <div class="tg-fields">
+            <label>Адрес VPS<input id="tgHost" type="text" inputmode="url" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" maxlength="255" placeholder="vps.example.com" aria-describedby="tgError" required></label>
+            <label>Порт SSH<input id="tgPort" type="text" inputmode="numeric" autocomplete="off" maxlength="5" value="22" aria-describedby="tgError" required></label>
+            <label>Пользователь SSH<input id="tgUser" type="text" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" maxlength="63" placeholder="Имя на сервере" aria-describedby="tgError" required></label>
+            <label>Порт на Mac<input id="tgLocal" type="text" inputmode="numeric" maxlength="5" value="17890" autocomplete="off" aria-describedby="tgError" required></label>
+          </div>
+          <div class="tg-method"><span id="tgLabel">Способ входа</span>
+            <div class="tabs" role="group" aria-labelledby="tgLabel" aria-describedby="tgHintText">
+              <button type="button" data-auth="password" aria-pressed="true">Пароль</button>
+              <button type="button" data-auth="key" aria-pressed="false">Файл ключа</button>
+              <button type="button" data-auth="agent" aria-pressed="false">SSH-агент</button>
+            </div>
+          </div>
+          <p class="muted" id="tgHint"><span id="tgHintText"></span> <button type="button" class="text-btn" id="tgForgetPassword" hidden>Забыть пароль</button></p>
+          <p id="tgError" class="danger" role="alert" hidden></p>
+          <div class="tg-actions">
+            <button type="submit" class="button filled" id="tgConnect"><i data-icon="power"></i><span>Подключить</span></button>
+            <button type="button" class="button outline" id="tgStop" hidden><i data-icon="power"></i><span>Отключить</span></button>
+            <button type="button" id="tgForget" class="text-btn danger" hidden>Забыть VPS</button>
+          </div>
+        </form>
+        <article class="tile tg-card" id="tgStatus" data-phase="off" aria-label="Прокси Telegram">
+          <div class="tg-flight" aria-hidden="true">
+            <svg viewBox="0 0 310 140" fill="none">
+              <defs>
+                <linearGradient id="tgWing" x1="30%" y1="0%" x2="95%" y2="100%"><stop stop-color="#fafcff"/><stop offset="1" stop-color="#b0bcfb"/></linearGradient>
+                <linearGradient id="tgUnder" x1="0%" y1="50%" x2="100%" y2="0%"><stop stop-color="#8277cd"/><stop offset="1" stop-color="#d7ddfe"/></linearGradient>
+              </defs>
+              <path class="tg-trace" d="M-16 121C42 63 107 130 106 88C105 55 42 100 109 106C129 108 145 99 161 85" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="1 7"/>
+              <g transform="translate(145 18) rotate(-8 52 50)">
+                <path d="M5 42 100 13Q106 12 103 18L67 97Q65 101 61 96L35 67 5 48Q0 45 5 42Z" fill="url(#tgWing)"/>
+                <path d="m31 64 6 24 11-17 42-49Z" fill="#6d67b2"/>
+                <path d="M31 64 94 20 42 77 37 88Z" fill="url(#tgUnder)"/>
+                <path d="m41 73 24 25 38-83Z" fill="url(#tgWing)"/>
+              </g>
+            </svg>
+          </div>
+          <div class="tg-summary" aria-live="polite">
+            <div class="tg-state"><span class="indicator"></span><span id="tgState">Прокси выключен</span></div>
+            <h2 id="tgTitle">Telegram через VPS</h2>
+            <p id="tgDescription"></p>
+          </div>
+          <div class="tg-controls">
+            <button class="button filled" id="tgOpen" disabled><i data-icon="send"></i>Добавить в Telegram</button>
+            <button class="text-btn" id="tgManual" hidden>Параметры SOCKS5</button>
+            <span class="muted" id="tgScope">Только Telegram на этом Mac</span>
+          </div>
+        </article>
+      </section>
+
+      <section id="log" class="page tile separate" hidden>
+        <div class="bar"><h1>Журнал</h1><button class="small outline" id="copyLog"><i data-icon="copy"></i>Отчёт для GitHub</button></div>
+        <p class="muted hint">События с запуска службы. В отчёт входят только версии, режим и результаты встроенных проверок.</p>
+        <div id="events" class="scroller"></div>
+      </section>
+
+      <section id="strategy" class="page tile separate" hidden>
+        <div class="bar">
+          <div class="title-row"><button data-open="home" class="circle" data-icon="left" aria-label="К обзору"></button><h1>Стратегия</h1></div>
+          <button id="applyPlan" class="button filled" disabled>Сохранить</button>
+        </div>
+        <div class="scroller options">
+          <div class="option"><div><strong>Автоподбор</strong><p>Запоминать рабочий профиль для каждой сети. При включённых фоновых проверках подбирать замену после повторного сбоя.</p></div><button id="auto" class="switch" role="switch" aria-checked="true" aria-label="Автоподбор"></button></div>
+          <div id="autoInfo" class="profile-readout"><i data-icon="layers"></i><div><h3 id="activePlan"></h3><p>Чтобы закрепить профиль вручную, отключите автоподбор.</p></div></div>
+          <div id="manual" hidden>
+            <div class="option"><div><strong id="mainLabel">Основной профиль</strong><p id="mainHint">Сайты, Discord и трафик QUIC.</p></div>
+              <button class="select" aria-describedby="mainHint" aria-haspopup="listbox" aria-labelledby="mainLabel mainValue" aria-expanded="false" aria-controls="choices" id="mainPick"><span id="mainValue"></span><i data-icon="down"></i></button>
+            </div>
+            <div class="option"><div><strong id="videoLabel">YouTube</strong><p id="videoHint">Отдельный профиль для HTTPS на доменах YouTube и Googlevideo.</p></div>
+              <button class="select" aria-describedby="videoHint" aria-haspopup="listbox" aria-labelledby="videoLabel videoValue" aria-expanded="false" aria-controls="choices" id="videoPick"><span id="videoValue"></span><i data-icon="down"></i></button>
+            </div>
+          </div>
+          <div class="option" id="trialOption">
+            <div><strong>Проба YouTube</strong><p id="trialNote">Если страницы открываются, а видео зависает, попробуйте другой профиль на 90 секунд. Без подтверждения вернётся прежний.</p></div>
+            <button id="tryVideo" class="small outline" aria-describedby="trialNote">Попробовать</button>
+          </div>
+          <div class="option"><div><strong>Только системный DNS</strong><p id="dnsNote">Не добавлять временные правила DNS для всех пользователей Mac. Отключает подбор адресов и внешние службы.</p></div><button class="switch" id="systemDNSOnly" role="switch" aria-checked="false" aria-label="Только системный DNS" aria-describedby="dnsNote"></button></div>
+          <div class="option"><div><strong>Видеосерверы YouTube</strong><p id="youtubeNote">Проверять локальный порт для HTTP/3 и подбирать адреса сайта и картинок через DNS вашей сети.</p></div><button class="switch" id="disableYouTubeDNS" role="switch" aria-checked="true" aria-label="Видеосерверы YouTube" aria-describedby="youtubeNote"></button></div>
+          <div class="option"><div><strong>Roblox, Twitch и Kick напрямую</strong><p id="directNote">Открывать игру, эфиры, чат и записи без обработки трафика. Это может затронуть другие сайты на тех же IP.</p></div><button class="switch" id="disableDirect" role="switch" aria-checked="true" aria-label="Roblox, Twitch и Kick напрямую" aria-describedby="directNote"></button></div>
+          <div class="option"><div><strong>Twitch HD</strong><p id="twitchHDNote">Получать список качеств через XBox DNS. Видео идёт напрямую. Качество зависит от записи или эфира, региона и плеера.</p></div><button class="switch" id="twitchHD" role="switch" aria-checked="false" aria-label="Twitch HD" aria-describedby="twitchHDNote"></button></div>
+          <div class="option"><div><strong>Twitch 2K</strong><p id="twitch2KNote">Сначала включите Twitch HD. Для 1440p нужен источник в 2K и вход в Twitch.</p></div><button class="switch" id="twitch2K" role="switch" aria-checked="false" aria-label="Twitch 2K" aria-describedby="twitch2KNote" disabled></button></div>
+          <div class="option"><div><strong>Резервный DNS для превью Roblox</strong><p id="previewNote">Проверять доступность картинки. При сбое искать другой сервер Roblox через DNS вашей сети.</p></div><button class="switch" id="disablePreviewDNS" role="switch" aria-checked="true" aria-label="Резервный DNS для превью Roblox" aria-describedby="previewNote"></button></div>
+          <div class="option"><div><strong>Внешний DNS для превью</strong><p id="externalNote">Если оба адреса Roblox недоступны, запросить tr.rbxcdn.com у Quad9 или Cloudflare по HTTPS.</p></div><button class="switch" id="externalPreviewDNS" role="switch" aria-checked="false" aria-label="Внешний DNS для превью" aria-describedby="externalNote"></button></div>
+          <div class="option"><div><strong>Фоновые проверки</strong><p id="healthNote">Для автоподбора проверять YouTube, Discord, страницу Apple и выбранные сайты. При отключении остаются кнопки «Проверить» и «Подобрать».</p></div><button class="switch" id="disableHealth" role="switch" aria-checked="true" aria-label="Фоновые проверки" aria-describedby="healthNote"></button></div>
+          <div class="option"><div><strong>Голосовая связь Discord</strong><p>Обрабатывать UDP на портах 19294–19344 и 50000–50100.</p></div><button class="switch" id="voice" role="switch" aria-checked="true" aria-label="Голосовая связь Discord"></button></div>
+          <div class="option"><div><strong>Диапазоны IP</strong><p>Расширить обработку на адреса из IPSet Flowseal. Может затронуть другие сайты на тех же серверах.</p></div><button class="switch" id="ipset" role="switch" aria-checked="false" aria-label="Диапазоны IP"></button></div>
+        </div>
+      </section>
+
+      <section id="settings" class="page tile separate" hidden>
+        <div class="title-row"><button data-open="home" class="circle" data-icon="left" aria-label="К обзору"></button><h1>Настройки</h1>
+          <button class="small outline" id="updateCheck" aria-describedby="updateInfo"><i data-icon="refresh"></i><span>Проверить обновления</span></button>
+        </div>
+        <div class="scroller options">
+          <div class="option"><div><strong>Оформление</strong></div>
+            <div class="tabs" id="themes" aria-label="Тема"><button data-theme-choice="system">Как в macOS</button><button data-theme-choice="light">Светлая</button><button data-theme-choice="dark">Тёмная</button></div></div>
+          <div class="option"><div><strong>Открывать при входе</strong><p>Показывать Vetra в строке меню после входа в macOS.</p></div><button class="switch" id="login" role="switch" aria-checked="false" aria-label="Открывать при входе"></button></div>
+          <div class="option" id="updateRow">
+            <div>
+              <strong>Обновления в фоне</strong>
+              <p id="updateInfo" role="status" aria-live="polite">Проверять GitHub раз в сутки без входа. Скачивание по кнопке.</p>
+            </div>
+            <div class="actions">
+              <button id="updateDownload" class="small filled" hidden>Скачать</button>
+              <button id="updateCancel" class="small outline" hidden>Отменить</button>
+              <button id="updateInstall" class="small filled" hidden>Установить…</button>
+              <button id="updateAuto" class="switch" role="switch" aria-checked="false" aria-label="Проверять обновления раз в сутки" aria-describedby="updateInfo"></button>
+            </div>
+          </div>
+          <div class="option"><div><strong>Профили сетей</strong><p>Очистить сохранённый выбор для всех сетей. Списки сайтов останутся.</p></div><button id="forget" class="small outline">Сбросить</button></div>
+          <div class="option"><div><strong>Фоновая служба</strong><p id="serviceInfo"></p><button id="loginItems" class="text-btn">Объекты входа macOS</button></div>
+            <div class="actions"><button id="repair" class="small outline" hidden>Восстановить</button><button id="remove" class="small outline danger" hidden>Удалить данные</button></div>
+          </div>
+          <div class="option"><div><strong id="about">Vetra</strong><p id="versions"></p></div><button class="small outline" id="quit">Выйти из Vetra</button></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div id="choices" class="choices scroller" role="listbox" tabindex="-1" hidden></div>
+  <dialog id="dialog" aria-labelledby="dialogTitle" aria-describedby="dialogText">
+    <div class="bar"><h2 id="dialogTitle"></h2><button class="circle" id="closeDialog" data-icon="x" aria-label="Закрыть"></button></div>
+    <p id="dialogText"></p><div id="dialogButtons"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body></html>
