@@ -209,6 +209,7 @@ func (d *desktop) confirmUpdate() {
 				return errUpdateStop
 			}
 			u.bridge.proxy.Stop()
+			u.bridge.localProxy.Stop()
 			stopped = true
 			return nil
 		})

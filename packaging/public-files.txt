@@ -28,6 +28,7 @@ cmd/vetra/icon_test.go
 cmd/vetra/keychain_darwin.go
 cmd/vetra/keychain_darwin_test.go
 cmd/vetra/kick_darwin.go
+cmd/vetra/local_proxy.go
 cmd/vetra/logo_darwin.go
 cmd/vetra/main_darwin.go
 cmd/vetra/menu_darwin.go
@@ -52,6 +53,7 @@ docs/guide-assets/cover-light.png
 docs/guide-assets/icon.png
 docs/guide-assets/panel-light.png
 docs/guide-assets/panel.png
+docs/guide-assets/telegram-local.png
 docs/guide-assets/telegram.png
 docs/guide-assets/updates.png
 internal/core/core_test.go
@@ -124,11 +126,16 @@ internal/packet/system_linux.go
 internal/telegram/config.go
 internal/telegram/config_test.go
 internal/telegram/fixture_test.go
+internal/telegram/local.go
+internal/telegram/local_test.go
+internal/telegram/mtproto.go
+internal/telegram/mtproto_test.go
 internal/telegram/session.go
 internal/telegram/session_test.go
 internal/telegram/socks.go
 internal/telegram/ssh.go
 internal/telegram/ssh_test.go
+internal/telegram/ws.go
 internal/update/archive.go
 internal/update/client.go
 internal/update/client_test.go

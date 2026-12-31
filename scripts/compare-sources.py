@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PINS = {
     "zapret2": "7ed891086e276c9b749825d4d4b4d4e23180a593",
     "luajit": "b82d612fe6d4d9901e63cb9fb9d7ddd201b03180",
+    "tg-ws-proxy": "22e3bb111c68856f873bd1514be59afadc07e605",
     "flowseal": "7c8937de28e0cf6534e565f2ee3820450018e7f0",
 }
 
@@ -26,7 +27,7 @@ def verify(directory):
         if git("rev-parse","HEAD")!=pin or git("status","--porcelain"):
             raise SystemExit("Need a clean pinned checkout of "+name)
         print(name,pin)
-        if name=="flowseal":
+        if name in {"flowseal","tg-ws-proxy"}:
             continue
         tree=ROOT/"third_party"/name
         for path in tree.rglob("*"):
@@ -37,6 +38,7 @@ def verify(directory):
                 compare(path,repo/rel)
     for notice,original in [("zapret2","zapret2/docs/LICENSE.txt"),
                             ("Flowseal-Windows","flowseal/LICENSE.txt"),
+                            ("Flowseal-TG-WS-Proxy","tg-ws-proxy/LICENSE"),
                             ("LuaJIT","luajit/COPYRIGHT")]:
         compare(ROOT/"licenses"/(notice+".txt"),directory/original)
     with tempfile.TemporaryDirectory() as work:

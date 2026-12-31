@@ -120,7 +120,7 @@ def verify(app,engine=None):
         folder=app/"Contents"
         check(not app.is_symlink() and not folder.is_symlink() and all(not x.is_symlink() for x in folder.rglob("*")),"unexpected link")
         files={str(f.relative_to(folder)):f.read_bytes() for f in folder.rglob("*") if f.is_file()}
-    licenses=("Flowseal-Mac","Flowseal-Windows","Go","GorillaWebsocket","IETF-RFC6234",
+    licenses=("Flowseal-Mac","Flowseal-TG-WS-Proxy","Flowseal-Windows","Go","GorillaWebsocket","IETF-RFC6234",
               "LuaJIT","Lucide","Onest","Vetra","Zapret2Mac","kavl","purego","quic-go",
               "x-crypto","x-net","x-sys","zapret2")
     web=("Onest-Variable.ttf","icons.js","index.html","panel.js","ribbon.js","sites.js","telegram.js","ui.css")

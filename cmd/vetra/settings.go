@@ -121,6 +121,7 @@ func (b *bridge) clearSettings() error {
 		return err
 	}
 	b.proxy.Stop()
+	b.localProxy.Stop()
 	b.restoreIssue = ""
 	dir, err := b.settingsRoot(false)
 	if err == nil {

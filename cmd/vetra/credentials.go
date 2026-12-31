@@ -120,6 +120,9 @@ func (b *bridge) startProxy(cfg telegram.Config, auto bool) error {
 	if auto && (!b.prefs.ResumeTelegram || b.prefs.rememberedAccount() == "" || cfg != b.prefs.Telegram.Server) {
 		return telegram.ErrMissingPassword
 	}
+	if p := b.prefs.LocalProxy; p != nil && cfg.LocalPort == p.Port {
+		return errors.New("Этот порт зарезервирован для MTProto. Выберите другой порт для VPS.")
+	}
 	b.restoreIssue = ""
 	if err := b.proxy.Start(cfg, b.prefs.Telegram, b.loginHooks(auto)); err != nil {
 		if auto {
@@ -136,6 +139,9 @@ func (b *bridge) startProxy(cfg telegram.Config, auto bool) error {
 func (b *bridge) resumeProxy() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if p := b.prefs.LocalProxy; p != nil && p.Enabled && !b.localProxy.Status().Running() {
+		_ = b.startLocalProxy()
+	}
 	if !b.prefs.ResumeTelegram || b.prefs.rememberedAccount() == "" || b.proxy.Status().Running() {
 		return
 	}

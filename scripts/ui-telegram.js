@@ -16,7 +16,7 @@ async page => {
   const fits=async label=>{
     await page.evaluate(()=>document.fonts.ready);
     const bad=await page.evaluate(()=>[...document.querySelectorAll(
-      '#telegram,#tgStatus,.tg-fields,.tg-actions,.tg-method,.tg-controls,.tg-card button,nav,nav button,[data-auth]'
+      '#telegram,#tgStatus,.tg-route,.tg-modes,.tg-modes button,.tg-fields,.tg-actions,.tg-method,.tg-controls,.tg-card button,nav,nav button,[data-auth]'
     )].filter(e=>e.clientHeight>0&&(e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1))
       .map(e=>e.id||e.className));
     expect(!bad.length,'No overflow '+label+' '+bad.join(','));
@@ -40,6 +40,57 @@ async page => {
   await click('tgTab');await present();
   expect(await at('telegram').isVisible()&&await at('tgTab').getAttribute('aria-current')==='page','Telegram tab');
   expect(await at('tgOpen').isDisabled()&&!await at('tgManual').isVisible(),'No link when offline');
+  expect(await at('tgLocalPane').isVisible()&&!await at('tgHost').isVisible()&&
+    await at('tgModeLocal').getAttribute('aria-pressed')==='true','First run needs no VPS');
+  const presentLocal=async(localTelegram={phase:'off'},telegram={phase:'off'},busy='')=>page.evaluate(({localTelegram,telegram,busy})=>{
+    window.vetraRender({...frame,localTelegram,telegram,busy,error:'',notice:''})
+  },{localTelegram,telegram,busy});
+  await fits('local default');await shot('Local-Dark');
+  await click('tgHelp');
+  expect((await at('dialogText').textContent()).includes('WebSocket')&&(await at('dialogText').textContent()).includes('IP'),'Local help and scope');
+  await page.keyboard.press('Escape');
+  await at('tgLocalStart').focus();await page.keyboard.press('Space');
+  expect(JSON.stringify(await sent())===JSON.stringify({op:'telegram-local-start'}),'Native start without credentials');
+  const local={phase:'online',port:1443,saved:true,used:false};
+  await presentLocal(local);
+  expect(await at('tgLocalStop').isVisible()&&await at('tgOpen').isEnabled()&&
+    await at('tgLocalPort').textContent()==='1443'&&await at('tgManual').textContent()==='Параметры MTProto','Local endpoint ready');
+  expect((await at('tgState').textContent()).includes('готов')&&!await at('tgLocalForget').isVisible(),'Listening is distinct from verified traffic');
+  for(const [id,op] of [['tgOpen','telegram-local-open'],['tgManual','telegram-local-details']]){
+    await click(id);expect(JSON.stringify(await sent())===JSON.stringify({op}),'Local native only '+op);await presentLocal(local);
+  }
+  await presentLocal({...local,used:true,transport:'wss'},{phase:'online',server});
+  expect((await at('tgState').textContent()).includes('WebSocket'),'Successful WSS status');
+  await shot('Local-Connected');
+  await presentLocal({...local,used:true,partial:true,transport:'wss'},{phase:'online',server});
+  expect(await at('tgTitle').textContent()==='Частичный доступ'&&await at('tgOpen').isEnabled(),'Partial DC availability keeps controls');
+  await presentLocal({...local,used:true,transport:'wss'},{phase:'online',server});
+  expect(await at('tgTitle').textContent()==='Связь установлена','Status recovers on success');
+  await at('tgModeVPS').focus();await page.keyboard.press('Enter');
+  expect(await at('tgStop').isVisible()&&await at('tgManual').textContent()==='Параметры SOCKS5','Existing SSH still available');
+  await click('tgModeLocal');
+  expect((await sent()).op==='telegram-local-details','Switching mode sends no command');
+  await presentLocal(local,{phase:'off'},'check');
+  expect(await at('tgLocalStop').isDisabled()&&await at('tgOpen').isDisabled(),'Local busy lock');
+  await presentLocal(local);await click('tgLocalStop');
+  expect((await sent()).op==='telegram-local-stop','Local stop independent of SSH');
+  await presentLocal({...local,phase:'off'});await click('tgLocalForget');
+  await page.keyboard.press('Escape');
+  expect((await sent()).op==='telegram-local-stop','Reset cancellation');
+  await click('tgLocalForget');await page.locator('#dialogButtons button').last().click();
+  expect((await sent()).op==='telegram-local-forget','Reset after confirmation');
+  for(const [w,h,theme] of [[635,532,'light'],[700,570,'dark'],[1120,900,'dark']]){
+    await page.setViewportSize({width:w,height:h});await page.emulateMedia({colorScheme:theme,reducedMotion:'reduce'});
+    for(const state of [{phase:'off'},local,{...local,used:true,transport:'tcp'},{...local,used:true,partial:true},
+      {...local,reason:'Telegram не ответил. Клиент может повторить подключение или выбрать свой VPS.'},
+      {...local,phase:'failed',reason:'Не удалось открыть локальный порт. Освободите его или сбросьте параметры прокси.'}]){
+      await presentLocal(state);await fits(w+' local '+state.phase);
+      expect(await page.evaluate(()=>$('tgForm').scrollHeight<=$('tgForm').clientHeight+1),'Local form fits '+w+' '+state.phase);
+      if(w===635 && state===local)await shot('Local-Light');
+    }
+  }
+  await page.setViewportSize({width:820,height:604});await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});
+  await presentLocal();await click('tgModeVPS');await page.evaluate(()=>window.sentQA.length=0);
   expect(!await at('tgForget').isVisible()&&await at('tgPort').inputValue()==='22'&&await at('tgLocal').inputValue()==='17890','Clean defaults');
   expect(await page.evaluate(()=>[...document.querySelectorAll('#tgForm input')].length===4&&
     [...document.querySelectorAll('#tgForm input')].every(e=>e.labels.length&&e.type==='text'&&e.autocomplete==='off')),

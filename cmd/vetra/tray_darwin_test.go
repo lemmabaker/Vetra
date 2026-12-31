@@ -226,6 +226,13 @@ func exerciseNativeTray() {
 	noPanel()
 	fmt.Println("OK one-click Kick, no input, no window, opt-out and cancellation")
 	assertMenu(enabled(d.tray.tgSettings) && !visible(d.tray.tgStart) && !visible(d.tray.tgStop), "cold proxy controls")
+	assertMenu(enabled(d.tray.localStart) && !visible(d.tray.localOpen) && !visible(d.tray.localDetails), "local startup")
+	mt := f
+	mt.LocalTelegram.Phase = telegram.Online
+	click(d.tray.localStart, "telegram-local-start", mt)
+	assertMenu(!visible(d.tray.localStart) && enabled(d.tray.localOpen) && enabled(d.tray.localDetails) && !visible(d.tray.tgOpen), "local controls")
+	click(d.tray.localStop, "telegram-local-stop", f)
+	assertMenu(!visible(d.tray.localDetails) && !visible(d.tray.localOpen) && visible(d.tray.localStart), "stale local controls")
 	server := dummyServer()
 	idle := f
 	idle.Telegram.Server = &server

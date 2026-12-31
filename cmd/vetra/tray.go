@@ -39,6 +39,10 @@ const (
 	trayCancelDownload
 	trayKickToggle
 	trayKickInfo
+	trayLocalStart
+	trayLocalStop
+	trayLocalOpen
+	trayLocalDetails
 )
 
 type trayLine struct{ Title, Symbol string }
@@ -47,6 +51,8 @@ type trayReport struct {
 	Lines          []trayLine
 }
 type trayModel struct {
+	LocalHint                                           string
+	LocalRunning, LocalCanStart, LocalCanStop           bool
 	TGHint                                              string
 	TGRunning, TGCanStart, TGCanStop, TGReady, TGActive bool
 	Previewing, CanTry, CanKeep                         bool
@@ -268,11 +274,30 @@ func trayFor(f frame) trayModel {
 			t.TGHint = "Подключение подтверждено"
 		}
 	}
-	if t.TGRunning {
+	t.LocalRunning = f.LocalTelegram.Running()
+	t.LocalCanStart = f.Busy == "" && !t.LocalRunning
+	t.LocalCanStop = f.Busy == "" && t.LocalRunning
+	t.LocalHint = "Без VPS · MTProto"
+	switch {
+	case f.LocalTelegram.Phase == telegram.Failed:
+		t.LocalHint = "Без VPS · ошибка запуска"
+	case t.LocalRunning && f.LocalTelegram.Reason != "":
+		t.LocalHint = "Без VPS · нет ответа"
+	case t.LocalRunning && f.LocalTelegram.Partial:
+		t.LocalHint = "Без VPS · часть серверов недоступна"
+	case t.LocalRunning && f.LocalTelegram.Used:
+		t.LocalHint = "Без VPS · Telegram ответил"
+	case t.LocalRunning:
+		t.LocalHint = "Без VPS · ждёт Telegram"
+	}
+	if t.TGRunning || t.LocalRunning {
 		t.Quit = "Выключить и выйти"
 	}
 	t.Header = "Vetra · " + t.Header
 	t.Tip = t.Header
+	if t.LocalRunning || f.LocalTelegram.Phase == telegram.Failed {
+		t.Tip += "\nTelegram · " + t.LocalHint
+	}
 	if t.TGRunning || f.Telegram.Phase == telegram.Failed {
 		t.Tip += "\nTelegram · " + t.TGHint
 	}
@@ -318,6 +343,10 @@ func (t trayModel) operation(action int) string {
 		case trayRepair:
 			return "repair"
 		}
+	case action == trayLocalStart && t.LocalCanStart:
+		return "telegram-local-start"
+	case action == trayLocalStop && t.LocalCanStop:
+		return "telegram-local-stop"
 	case action == trayTGStart && t.TGCanStart:
 		return "telegram-start"
 	case action == trayTGStop && t.TGCanStop:

@@ -21,6 +21,8 @@ RULES={
     "access token":rb"(?:gh[pousr]_[A-Za-z0-9_]{34,}|github_pat_[A-Za-z0-9_]{60,}|xox[baprs]-[A-Za-z0-9-]{15,}|AKIA[A-Z0-9]{16}|sk-(?:proj-)?[a-zA-Z0-9_-]{35,})",
     "authorization":rb"(?i)(?:authorization|proxy-authorization)[ \t]*:[ \t]*(?:bearer|basic)[ \t]+[a-z0-9./_+=-]{16,}",
     "URL credentials":rb"(?i)(?:https?|socks5|ssh)://[^ /@\t\r\n]{1,80}:[^ /@\t\r\n]{1,120}@",
+    "Telegram proxy link":rb"(?i)(?:tg://|https?://(?:t\.me|telegram\.me)/)(?:proxy|socks)\?[^\s<>\\\x22]{0,512}\b(?:secret|pass)=[a-z0-9%_./+=-]{16,}",
+    "local proxy credential":rb"""(?i)["'](?:localSecret|secret)["']\s{0,4}:\s{0,4}["'][a-z0-9_-]{26,128}["']""",
     "private connection":rb"(?i)(?:vless|vmess|trojan|ssconf|wireguard)://\S{10,}",
     "private home":rb"(?i)(?<![a-z0-9_.-])(?:/(?:Users|home)/[a-z0-9_.-]{1,64}/|[c-z]:\\Users\\[a-z0-9_.-]{1,64}\\)",
     "private working directory":rb"(?i)/root/(?:projects|output|artifacts|backups|\.ssh|documents|\.codex)/",

@@ -1,5 +1,5 @@
 'use strict';
-// Credentials, key paths, the saved host fingerprint and the local SOCKS
+// SSH credentials, key paths, fingerprints, the MTProto secret and the SOCKS
 // password never enter this page. Native actions own both dialogs and links.
 const tgHints={
   password:'В окне входа можно сохранить пароль в Связке ключей на этом Mac.',
@@ -7,7 +7,14 @@ const tgHints={
   agent:'Vetra запросит подпись у SSH-агента на Mac. Сервер не получит доступ к агенту.'
 };
 let tgMethod='password',tgLoaded='',tgPrevious='';
-function telegramRunning(){return ['connecting','online','retrying'].includes(frame?.telegram?.phase)}
+let tgMode='';
+function tgSSHRunning(){return ['connecting','online','retrying'].includes(frame?.telegram?.phase)}
+function telegramRunning(){return tgSSHRunning()||frame?.localTelegram?.phase==='online'}
+function tgSelectMode(mode){
+  tgMode=mode;
+  $('tgForm').scrollTop=0;
+  renderTelegram(frame.telegram||{},!!frame.busy);
+}
 function tgRead(){
   return {host:$('tgHost').value.trim(),port:Number($('tgPort').value),user:$('tgUser').value.trim(),
     method:tgMethod,localPort:Number($('tgLocal').value)};
@@ -39,7 +46,7 @@ function tgHint(t,busy){
 }
 function tgSubmit(e){
   e.preventDefault();
-  if(frame.busy||telegramRunning())return;
+  if(tgMode!=='vps'||frame.busy||tgSSHRunning())return;
   const cfg=tgRead();
   const validPort=(name,min)=>/^\d{1,5}$/.test($(name).value)&&Number($(name).value)>=min&&Number($(name).value)<=65535;
   const host=cfg.host.toLowerCase();
@@ -52,6 +59,8 @@ function tgSubmit(e){
   if(!/^[a-z0-9_][a-z0-9_.-]{0,62}$/i.test(cfg.user))
     return tgFieldError('tgUser','Укажите имя пользователя SSH на сервере.');
   if(!validPort('tgLocal',1024))return tgFieldError('tgLocal','Порт на Mac должен быть от 1024 до 65535.');
+  if(frame.localTelegram?.saved&&cfg.localPort===frame.localTelegram.port)
+    return tgFieldError('tgLocal','Этот порт уже занят локальным прокси MTProto.');
   tgFieldError();
   const connect=()=>post('telegram-start',{telegram:cfg});
   const old=frame.telegram?.server;
@@ -65,24 +74,44 @@ function tgSubmit(e){
   }else connect();
 }
 function initTelegram(){
+  $('tgModeLocal').onclick=()=>tgSelectMode('local');
+  $('tgModeVPS').onclick=()=>tgSelectMode('vps');
+  $('tgLocalStart').onclick=()=>post('telegram-local-start');
+  $('tgLocalStop').onclick=()=>post('telegram-local-stop');
+  $('tgLocalForget').onclick=()=>modal('Сбросить локальный прокси?',
+    'Vetra удалит порт и секрет MTProto с этого Mac. При следующем включении добавьте новый прокси в Telegram. Настройки VPS сохранятся.',
+    'Сбросить',()=>post('telegram-local-forget'));
   $('tgForm').onsubmit=tgSubmit;
   $('tgForm').oninput=()=>{tgFieldError();tgHint(frame.telegram||{},!!frame.busy)};
   for(const b of all('[data-auth]'))b.onclick=()=>tgChoose(b.dataset.auth);
   $('tgStop').onclick=()=>post('telegram-stop');
-  $('tgOpen').onclick=()=>post('telegram-open');
-  $('tgManual').onclick=()=>post('telegram-details');
+  $('tgOpen').onclick=()=>post(tgMode==='local'?'telegram-local-open':'telegram-open');
+  $('tgManual').onclick=()=>post(tgMode==='local'?'telegram-local-details':'telegram-details');
   $('tgForgetPassword').onclick=()=>modal('Забыть пароль SSH?',
     'Vetra удалит пароль из Связки ключей и отключит прокси. Адрес VPS, ключ сервера и настройки Telegram сохранятся. При следующем подключении введите пароль заново.',
     'Забыть пароль',()=>post('telegram-forget-password'));
   $('tgForget').onclick=()=>modal('Забыть VPS на этом Mac?',
     'Vetra удалит параметры VPS, сохранённый пароль SSH из Связки ключей и локальный пароль прокси. Запись в Telegram удалите отдельно. Файлы ключей останутся на Mac.',
     'Забыть',()=>post('telegram-forget'));
-  $('tgHelp').onclick=()=>modal('Как подключить Telegram',
+  $('tgHelp').onclick=()=>tgMode==='local'?modal('Как подключить без VPS',
+    'Включите локальный прокси, нажмите «Добавить в Telegram» и подтвердите подключение в приложении Telegram. Повторять настройку при каждом запуске не нужно.\n\nVetra принимает соединения только на этом Mac. Сначала она пробует WebSocket с проверкой сертификата, затем прямое подключение MTProto к Telegram. Сервис видит ваш IP. Возможны ограничения отдельных файлов и звонков.\n\nПри смене прокси выберите нужный вариант в Telegram. Если выключите прокси в Vetra, выключите его и в клиенте.'):modal('Как подключить Telegram',
     'Используйте доверенный VPS с SSH и разрешённой пересылкой TCP. Лучше завести отдельного пользователя без прав администратора. Первый отпечаток ключа сверьте в консоли хостинга.\n\nВ окне входа можно сохранить пароль SSH в Связке ключей. Тогда Vetra при запуске восстановит включённый прокси. Чтобы оставить его выключенным, отключите прокси перед выходом.\n\nЧерез VPS идут TCP-соединения к серверам Telegram. Оператор VPS видит IP, время и объём передачи. Звонки по UDP и браузер не входят в этот режим.\n\nПосле отключения прокси выключите его и в настройках Telegram.');
 }
 function renderTelegram(t,busy){
-  const phase=t.phase||'off',active=telegramRunning(),online=phase==='online';
-  $('tgTab').dataset.online=String(online);
+  const local=frame.localTelegram||{phase:'off'},running=local.phase==='online';
+  const phase=t.phase||'off',active=tgSSHRunning(),online=phase==='online';
+  if(!tgMode)tgMode=running||local.saved||!t.server?'local':'vps';
+  const selected=tgMode==='local';
+  $('tgModeLocal').setAttribute('aria-pressed',String(selected));
+  $('tgModeVPS').setAttribute('aria-pressed',String(!selected));
+  $('tgModeLocal').dataset.on=String(running);
+  $('tgModeVPS').dataset.on=String(online);
+  $('tgLocalPane').hidden=!selected;$('tgVPSPane').hidden=selected;
+  $('tgTab').dataset.online=String(online||running);
+  $('tgLocalPort').textContent=local.port?String(local.port):'Автоматически';
+  $('tgLocalStart').hidden=running;$('tgLocalStart').disabled=running||busy;
+  $('tgLocalStop').hidden=!running;$('tgLocalStop').disabled=!running||busy;
+  $('tgLocalForget').hidden=running||!local.saved;$('tgLocalForget').disabled=busy||running;
   const marker=JSON.stringify(t.server||null);
   // The menu can reconnect a saved profile while a different draft is visible.
   if(marker!==tgLoaded||(online&&t.server&&JSON.stringify(tgRead())!==marker)){
@@ -92,17 +121,19 @@ function renderTelegram(t,busy){
     tgChoose(c.method);tgFieldError();tgLoaded=marker;
   }
   tgHint(t,busy);
-  $('tgStatus').dataset.phase=phase;
+  $('tgStatus').dataset.phase=selected?(local.reason?'failed':local.partial?'partial':local.phase):phase;
   for(const el of all('#tgForm input,#tgForm [data-auth]'))el.disabled=busy||active;
   $('tgConnect').hidden=active;$('tgConnect').disabled=busy||active;
   $('tgConnect').querySelector('span').textContent=phase==='failed'?'Повторить':'Подключить';
   $('tgStop').hidden=!active;$('tgStop').disabled=busy||!active;
   $('tgStop').querySelector('span').textContent=phase==='connecting'?'Отменить':'Отключить';
   $('tgForget').hidden=!t.server||active;$('tgForget').disabled=busy;
-  $('tgOpen').disabled=!online||busy;
-  $('tgManual').hidden=!online;$('tgManual').disabled=!online||busy;
-  $('tgScope').hidden=online;
-  const content={
+  const available=selected?running:online;
+  $('tgOpen').disabled=!available||busy;
+  $('tgManual').textContent=selected?'Параметры MTProto':'Параметры SOCKS5';
+  $('tgManual').hidden=!available;$('tgManual').disabled=!available||busy;
+  $('tgScope').hidden=available;
+  const content=selected?localTelegramContent(local):{
     off:['Прокси выключен','Telegram через VPS','Подключитесь к серверу, затем добавьте прокси в Telegram. Остальной трафик не изменится.'],
     connecting:['Подключение','Проверяем VPS','При первом входе сверьте отпечаток ключа SSH. Затем Vetra проверит доступ к Telegram через ваш сервер.'],
     retrying:['Связь прервана','Восстанавливаем связь','Vetra повторит подключение к вашему VPS. Локальный прокси пока недоступен.'],
@@ -117,4 +148,19 @@ function renderTelegram(t,busy){
       tgPrevious=key;
     }
   }
+}
+
+
+function localTelegramContent(local){
+  if(local.phase==='failed')return ['Ошибка запуска','Порт недоступен',local.reason||'Перезапустите локальный прокси.'];
+  if(local.phase!=='online')return ['Прокси выключен','Telegram на Mac',
+    'Включите прокси, затем добавьте его в Telegram. Общий обход можно оставить выключенным.'];
+  if(local.reason)return ['Нет ответа','Проверьте связь',local.reason];
+  if(local.partial)return ['Есть ограничения','Частичный доступ',
+    'Telegram отвечает, но отдельные серверы недоступны. Некоторые фото и видео могут не открыться.'];
+  if(!local.used)return ['Прокси готов','Откройте Telegram',
+    'Нажмите «Добавить в Telegram» и подтвердите подключение. Если прокси уже добавлен, выберите его в Telegram.'];
+  const transport=local.transport==='wss'?'WebSocket':'TCP';
+  return ['Telegram ответил · '+transport,'Связь установлена',
+    'Можно закрыть окно. Прокси останется в строке меню, пока работает Vetra.'];
 }

@@ -97,29 +97,50 @@
 
       <section id="telegram" class="page telegram" hidden aria-label="Telegram">
         <form class="tile tg-form scroller" id="tgForm" autocomplete="off" novalidate>
-          <div class="bar"><h1>Свой VPS</h1>
-            <button type="button" class="circle" id="tgHelp" data-icon="info" aria-label="Что нужно для подключения VPS" title="Требования к серверу"></button>
+          <div class="bar">
+            <div class="tabs tg-modes" role="group" aria-label="Способ подключения Telegram">
+              <button type="button" id="tgModeLocal" aria-controls="tgLocalPane" aria-pressed="true">Без VPS</button>
+              <button type="button" id="tgModeVPS" aria-controls="tgVPSPane" aria-pressed="false">Свой VPS</button>
+            </div>
+            <button type="button" class="circle" id="tgHelp" data-icon="info" aria-label="Как подключить Telegram" title="Как подключить Telegram"></button>
           </div>
-          <p class="muted tg-intro">Понадобится доступ по SSH. Устанавливать что-либо на сервер не нужно.</p>
-          <div class="tg-fields">
-            <label>Адрес VPS<input id="tgHost" type="text" inputmode="url" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" maxlength="255" placeholder="vps.example.com" aria-describedby="tgError" required></label>
-            <label>Порт SSH<input id="tgPort" type="text" inputmode="numeric" autocomplete="off" maxlength="5" value="22" aria-describedby="tgError" required></label>
-            <label>Пользователь SSH<input id="tgUser" type="text" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" maxlength="63" placeholder="Имя на сервере" aria-describedby="tgError" required></label>
-            <label>Порт на Mac<input id="tgLocal" type="text" inputmode="numeric" maxlength="5" value="17890" autocomplete="off" aria-describedby="tgError" required></label>
-          </div>
-          <div class="tg-method"><span id="tgLabel">Способ входа</span>
-            <div class="tabs" role="group" aria-labelledby="tgLabel" aria-describedby="tgHintText">
-              <button type="button" data-auth="password" aria-pressed="true">Пароль</button>
-              <button type="button" data-auth="key" aria-pressed="false">Файл ключа</button>
-              <button type="button" data-auth="agent" aria-pressed="false">SSH-агент</button>
+          <div class="tg-pane" id="tgLocalPane">
+            <h1>Локальный прокси</h1>
+            <p class="muted tg-intro">Vetra подключает Telegram к его серверам через WebSocket. Логин и пароль не нужны.</p>
+            <dl class="tg-route">
+              <div><dt><i data-icon="gateway"></i>Протокол</dt><dd>MTProto</dd></div>
+              <div><dt><i data-icon="globe"></i>Сервер</dt><dd>127.0.0.1</dd></div>
+              <div><dt><i data-icon="layers"></i>Порт на Mac</dt><dd id="tgLocalPort">Автоматически</dd></div>
+            </dl>
+            <p id="tgLocalHint" class="muted">Если оставить прокси включённым, Vetra запустит его при следующем открытии.</p>
+            <div class="tg-actions">
+              <button type="button" class="button filled" id="tgLocalStart"><i data-icon="power"></i>Включить без VPS</button>
+              <button type="button" class="button outline" id="tgLocalStop" hidden><i data-icon="power"></i>Выключить</button>
+              <button type="button" class="text-btn danger" id="tgLocalForget" hidden>Сбросить</button>
             </div>
           </div>
-          <p class="muted" id="tgHint"><span id="tgHintText"></span> <button type="button" class="text-btn" id="tgForgetPassword" hidden>Забыть пароль</button></p>
-          <p id="tgError" class="danger" role="alert" hidden></p>
-          <div class="tg-actions">
-            <button type="submit" class="button filled" id="tgConnect"><i data-icon="power"></i><span>Подключить</span></button>
-            <button type="button" class="button outline" id="tgStop" hidden><i data-icon="power"></i><span>Отключить</span></button>
-            <button type="button" id="tgForget" class="text-btn danger" hidden>Забыть VPS</button>
+          <div class="tg-pane" id="tgVPSPane" hidden>
+            <p class="muted tg-intro">Понадобится доступ по SSH. Устанавливать что-либо на сервер не нужно.</p>
+            <div class="tg-fields">
+              <label>Адрес VPS<input id="tgHost" type="text" inputmode="url" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" maxlength="255" placeholder="vps.example.com" aria-describedby="tgError" required></label>
+              <label>Порт SSH<input id="tgPort" type="text" inputmode="numeric" autocomplete="off" maxlength="5" value="22" aria-describedby="tgError" required></label>
+              <label>Пользователь SSH<input id="tgUser" type="text" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" maxlength="63" placeholder="Имя на сервере" aria-describedby="tgError" required></label>
+              <label>Порт на Mac<input id="tgLocal" type="text" inputmode="numeric" maxlength="5" value="17890" autocomplete="off" aria-describedby="tgError" required></label>
+            </div>
+            <div class="tg-method"><span id="tgLabel">Способ входа</span>
+              <div class="tabs" role="group" aria-labelledby="tgLabel" aria-describedby="tgHintText">
+                <button type="button" data-auth="password" aria-pressed="true">Пароль</button>
+                <button type="button" data-auth="key" aria-pressed="false">Файл ключа</button>
+                <button type="button" data-auth="agent" aria-pressed="false">SSH-агент</button>
+              </div>
+            </div>
+            <p class="muted" id="tgHint"><span id="tgHintText"></span> <button type="button" class="text-btn" id="tgForgetPassword" hidden>Забыть пароль</button></p>
+            <p id="tgError" class="danger" role="alert" hidden></p>
+            <div class="tg-actions">
+              <button type="submit" class="button filled" id="tgConnect"><i data-icon="power"></i><span>Подключить</span></button>
+              <button type="button" class="button outline" id="tgStop" hidden><i data-icon="power"></i><span>Отключить</span></button>
+              <button type="button" id="tgForget" class="text-btn danger" hidden>Забыть VPS</button>
+            </div>
           </div>
         </form>
         <article class="tile tg-card" id="tgStatus" data-phase="off" aria-label="Прокси Telegram">
@@ -140,7 +161,7 @@
           </div>
           <div class="tg-summary" aria-live="polite">
             <div class="tg-state"><span class="indicator"></span><span id="tgState">Прокси выключен</span></div>
-            <h2 id="tgTitle">Telegram через VPS</h2>
+            <h2 id="tgTitle">Telegram на Mac</h2>
             <p id="tgDescription"></p>
           </div>
           <div class="tg-controls">

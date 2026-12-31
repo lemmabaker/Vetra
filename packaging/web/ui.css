@@ -261,6 +261,19 @@ dialog .circle{height:31px;width:31px}
 .telegram{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:var(--gap)}
 .telegram .tg-form.scroller,.tg-card{margin:0;padding:calc(var(--pad) + 2px);display:flex;flex-direction:column;min-width:0}
 .tg-form .bar{flex:none}
+.tg-modes{background:var(--well)}
+.tg-modes button{min-width:100px}
+.tg-modes button[data-on=true]::after{content:"";width:5px;height:5px;background:var(--success);border-radius:50%}
+.tg-pane{display:flex;flex-direction:column;flex:1 0 auto;min-width:0}
+#tgLocalPane h1{margin-top:clamp(20px,4.6vh,42px)}
+.tg-route{margin:clamp(12px,3vh,26px) 0}
+.tg-route>div{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:clamp(39px,7.3vh,56px)}
+.tg-route>div+div{border-top:1px solid var(--soft)}
+.tg-route dt{display:flex;align-items:center;gap:10px;color:var(--quiet)}
+.tg-route i{color:var(--lilac)}
+.tg-route dd{margin:0;font-weight:510;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text}
+#tgLocalHint{font-size:12.5px;max-width:42ch;text-wrap:pretty}
+#tgVPSPane .tg-intro{margin-top:15px}
 .tg-form .circle{width:32px;height:32px;color:var(--quiet)}
 .tg-intro{margin:8px 0 0;max-width:38ch;text-wrap:pretty}
 .tg-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(101px,.42fr);gap:15px 12px;margin:22px 0 17px}
@@ -290,6 +303,7 @@ dialog .circle{height:31px;width:31px}
 .tg-state{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:510;color:var(--quiet)}
 .tg-state .indicator{background:currentColor}
 .tg-card[data-phase=online] .tg-state{color:var(--aqua)}
+.tg-card[data-phase=partial] .tg-state{color:var(--amber)}
 .tg-card[data-phase=failed] .tg-state{color:var(--red)}
 .tg-card:is([data-phase=connecting],[data-phase=retrying]) .tg-state{color:var(--lilac)}
 .tg-card:is([data-phase=connecting],[data-phase=retrying]) .indicator{animation:pulse 1.2s ease infinite}
@@ -302,6 +316,12 @@ dialog .circle{height:31px;width:31px}
 @media(max-width:750px),(max-height:560px){
   .telegram{grid-template-columns:minmax(0,1.23fr) minmax(0,1fr)}
   .telegram .tg-form.scroller,.tg-card{padding:18px}
+  .tg-modes button{height:28px;min-width:89px}
+  #tgVPSPane .tg-intro{margin-top:8px}
+  #tgLocalPane h1{margin-top:17px}
+  #tgLocalHint{font-size:12px}
+  .tg-route{margin:11px 0 15px;font-size:13px}
+  .tg-route>div{min-height:39px}
   .tg-form h1{font-size:24px}.tg-intro{font-size:12.5px;margin-top:5px}
   .tg-fields{margin:14px 0 13px;gap:11px 9px;grid-template-columns:minmax(0,1fr) 92px}
   .tg-fields label,.tg-method{font-size:12.5px;gap:5px}
@@ -314,6 +334,12 @@ dialog .circle{height:31px;width:31px}
   .tg-card h2{margin-top:9px}.tg-card p{font-size:12.5px}
   .tg-controls{margin-top:17px}
   .tg-state{font-size:12.5px}
+}
+@media(min-width:751px) and (max-height:640px){
+  #tgVPSPane .tg-intro{margin-top:10px}
+  .tg-fields{gap:12px;margin:14px 0 12px}
+  #tgVPSPane .tg-actions{padding-top:14px}
+  #tgVPSPane input{height:39px}
 }
 @media(min-height:700px){.tg-fields{gap:20px 14px;margin:30px 0 21px}.tg-intro,.tg-card p{font-size:14px}}
 @media(prefers-reduced-motion:reduce){*,*::after,*::before{scroll-behavior:auto!important;transition:none!important;animation:none!important}}

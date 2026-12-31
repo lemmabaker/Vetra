@@ -234,13 +234,13 @@ func (d *desktop) openTelegram(path, bundle string, endpoint telegram.Endpoint) 
 		valid := signedTelegram(path, bundle)
 		d.after(func() {
 			d.checkingTelegram = false
-			current, available := d.proxy.Endpoint()
+			current, available := d.telegramEndpoint(endpoint.MTProto)
 			if seq != d.seq || d.inflight || !available || current != endpoint {
 				return
 			}
 			f := d.state
 			if !valid {
-				f.Error = "Не удалось проверить подпись Telegram. Используйте «Параметры SOCKS5» для ручного ввода."
+				f.Error = "Не удалось проверить подпись Telegram. Откройте параметры прокси и добавьте его вручную."
 			} else {
 				ws := send(class("NSWorkspace"), "sharedWorkspace")
 				config := send(class("NSWorkspaceOpenConfiguration"), "configuration")
@@ -248,43 +248,63 @@ func (d *desktop) openTelegram(path, bundle string, endpoint telegram.Endpoint) 
 				link := send(class("NSURL"), "URLWithString:", text(endpoint.Link()))
 				urls := send(class("NSArray"), "arrayWithObject:", link)
 				send(ws, "openURLs:withApplicationAtURL:configuration:completionHandler:", urls, fileURL(path), config, id(0))
-				f.Notice = "Подтвердите добавление прокси в Telegram. Если он не открылся, используйте «Параметры SOCKS5»."
+				f.Notice = "Подтвердите добавление прокси в Telegram. Для ручного ввода откройте параметры прокси."
 			}
 			d.render(f)
 		})
 	}()
 }
 
-func (d *desktop) telegramAction(manual bool) {
-	if d.uiTest || d.proxy == nil || d.inflight {
+func (d *desktop) telegramEndpoint(local bool) (telegram.Endpoint, bool) {
+	if local && d.localProxy != nil {
+		return d.localProxy.Endpoint()
+	}
+	if !local && d.proxy != nil {
+		return d.proxy.Endpoint()
+	}
+	return telegram.Endpoint{}, false
+}
+
+func (d *desktop) telegramAction(manual, local bool) {
+	if d.uiTest || d.inflight {
 		return
 	}
-	endpoint, ok := d.proxy.Endpoint()
+	endpoint, ok := d.telegramEndpoint(local)
 	f := d.state
 	if !ok {
 		f.Error = "Сначала подключите прокси на вкладке Telegram."
 	} else if manual {
 		send(d.app, "activateIgnoringOtherApps:", true)
-		a := proxyAlert("Настройки SOCKS5 для Telegram", fmt.Sprintf("Сервер  127.0.0.1\nПорт  %d\nИмя пользователя  %s\n\nНиже — локальный пароль прокси. Введите его только в настройках Telegram на этом Mac. Не передавайте его другим людям.", endpoint.Port, telegram.LocalUser))
+		title, label := "Настройки SOCKS5 для Telegram", "Локальный пароль SOCKS5"
+		info := fmt.Sprintf("Сервер  127.0.0.1\nПорт  %d\nИмя пользователя  %s\n\nНиже — локальный пароль прокси. Введите его только в настройках Telegram на этом Mac. Не передавайте его другим людям.", endpoint.Port, telegram.LocalUser)
+		if endpoint.MTProto {
+			title, label = "Настройки MTProto для Telegram", "Секрет MTProto"
+			info = fmt.Sprintf("Сервер  127.0.0.1\nПорт  %d\n\nНиже — секрет MTProto. Введите его только в настройках Telegram на этом Mac. Не передавайте его другим людям.", endpoint.Port)
+		}
+		a := proxyAlert(title, info)
 		defer send(a, "release")
 		send(a, "addButtonWithTitle:", text("Готово"))
 		field := accessoryField(a, false)
 		send(field, "setEditable:", false)
 		send(field, "setSelectable:", true)
-		send(field, "setAccessibilityLabel:", text("Локальный пароль SOCKS5"))
+		send(field, "setAccessibilityLabel:", text(label))
 		send(field, "setStringValue:", text(endpoint.Secret))
 		send(a, "runModal")
 		send(field, "setStringValue:", text(""))
 	} else {
 		ws := send(class("NSWorkspace"), "sharedWorkspace")
-		scheme := send(class("NSURL"), "URLWithString:", text("tg://socks"))
+		route := "tg://socks"
+		if endpoint.MTProto {
+			route = "tg://proxy"
+		}
+		scheme := send(class("NSURL"), "URLWithString:", text(route))
 		app := send(ws, "URLForApplicationToOpenURL:", scheme)
 		bundle := ""
 		if app != 0 {
 			bundle = read(send(send(class("NSBundle"), "bundleWithURL:", app), "bundleIdentifier"))
 		}
 		if !recognizedTelegram(bundle) || !nativeBool(app, "isFileURL") {
-			f.Error = "Клиент Telegram не найден или не назначен для ссылок tg. Откройте «Параметры SOCKS5» и добавьте прокси вручную."
+			f.Error = "Клиент Telegram не найден или не назначен для ссылок tg. Откройте параметры прокси и добавьте его вручную."
 		} else {
 			// No shell, clipboard, browser, t.me or command-line arguments.
 			d.openTelegram(read(send(app, "path")), bundle, endpoint)

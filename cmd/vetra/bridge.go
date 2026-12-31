@@ -41,38 +41,41 @@ type proxyFrame struct {
 	Remembered bool             `json:"remembered,omitempty"`
 }
 type frame struct {
-	KickModule    bool           `json:"kickModule,omitempty"`
-	Update        updateFrame    `json:"update"`
-	Telegram      proxyFrame     `json:"telegram"`
-	NeedsApproval bool           `json:"-"`
-	State         core.State     `json:"state"`
-	Error         string         `json:"error,omitempty"`
-	Notice        string         `json:"notice,omitempty"`
-	Theme         string         `json:"theme"`
-	Login         bool           `json:"login"`
-	Profiles      []core.Profile `json:"profiles,omitempty"`
-	Busy          string         `json:"busy"`
-	LocalData     bool           `json:"localData"`
-	Stored        bool           `json:"stored"`
-	Repair        bool           `json:"repair"`
-	Page          string         `json:"page,omitempty"`
-	Engine        string         `json:"engine"`
-	Flowseal      string         `json:"flowseal"`
+	KickModule    bool                 `json:"kickModule,omitempty"`
+	Update        updateFrame          `json:"update"`
+	LocalTelegram telegram.LocalStatus `json:"localTelegram"`
+	Telegram      proxyFrame           `json:"telegram"`
+	NeedsApproval bool                 `json:"-"`
+	State         core.State           `json:"state"`
+	Error         string               `json:"error,omitempty"`
+	Notice        string               `json:"notice,omitempty"`
+	Theme         string               `json:"theme"`
+	Login         bool                 `json:"login"`
+	Profiles      []core.Profile       `json:"profiles,omitempty"`
+	Busy          string               `json:"busy"`
+	LocalData     bool                 `json:"localData"`
+	Stored        bool                 `json:"stored"`
+	Repair        bool                 `json:"repair"`
+	Page          string               `json:"page,omitempty"`
+	Engine        string               `json:"engine"`
+	Flowseal      string               `json:"flowseal"`
 }
 type preferences struct {
-	Updates          updatePreferences `json:"updates,omitzero"`
-	RememberSSH      bool              `json:"rememberSSH,omitempty"`
-	ResumeTelegram   bool              `json:"resumeTelegram,omitempty"`
-	Telegram         *telegram.Profile `json:"telegram,omitempty"`
-	NetworkExplained bool              `json:"networkExplained"`
-	Theme            string            `json:"theme"`
-	Config           core.Config       `json:"config"`
+	Updates          updatePreferences      `json:"updates,omitzero"`
+	RememberSSH      bool                   `json:"rememberSSH,omitempty"`
+	ResumeTelegram   bool                   `json:"resumeTelegram,omitempty"`
+	LocalProxy       *telegram.LocalProfile `json:"localProxy,omitempty"`
+	Telegram         *telegram.Profile      `json:"telegram,omitempty"`
+	NetworkExplained bool                   `json:"networkExplained"`
+	Theme            string                 `json:"theme"`
+	Config           core.Config            `json:"config"`
 }
 type bridge struct {
 	vault        credentialStore
 	askPassword  loginPrompt
 	restoreIssue string
 	proxy        telegram.Controller
+	localProxy   telegram.LocalController
 	prompts      telegram.Hooks
 	mu           sync.Mutex
 	folder       string
@@ -91,6 +94,9 @@ func createBridge(dir, contents string) *bridge {
 				p.Config = v
 				if p.Telegram != nil && !p.Telegram.Valid() {
 					p.Telegram = nil
+				}
+				if p.LocalProxy != nil && !p.LocalProxy.Valid() {
+					p.LocalProxy = nil
 				}
 				if p.rememberedAccount() == "" {
 					p.RememberSSH = false
@@ -153,7 +159,8 @@ func decode(input string) (command, error) {
 			return command{}, err
 		}
 		x.Telegram = &input
-	case "telegram-stop", "telegram-forget", "telegram-forget-password", "telegram-open", "telegram-details":
+	case "telegram-stop", "telegram-forget", "telegram-forget-password", "telegram-open", "telegram-details",
+		"telegram-local-start", "telegram-local-stop", "telegram-local-forget", "telegram-local-open", "telegram-local-details":
 		if x.Value != "" {
 			return command{}, errors.New("Недопустимые параметры Telegram.")
 		}
@@ -168,6 +175,11 @@ func decode(input string) (command, error) {
 }
 func (b *bridge) status() frame {
 	f := frame{KickModule: kick.Available, Update: updateFrame{updatePreferences: b.prefs.Updates, Current: core.Version}, LocalData: b.localSettingsExist(), NeedsApproval: !b.prefs.NetworkExplained, Theme: b.prefs.Theme, Engine: core.EngineVersion, Flowseal: core.FlowsealVersion}
+	f.LocalTelegram = b.localProxy.Status()
+	if p := b.prefs.LocalProxy; p != nil {
+		f.LocalTelegram.Saved = true
+		f.LocalTelegram.Port = p.Port
+	}
 	f.Telegram.Status = b.proxy.Status()
 	f.Telegram.Remembered = b.prefs.rememberedAccount() != ""
 	if b.restoreIssue != "" && !f.Telegram.Running() {
@@ -239,6 +251,26 @@ func (b *bridge) handle(x command) frame {
 	}
 	fail := func(err error) frame { f.Error = err.Error(); return f }
 	switch x.Op {
+	case "telegram-local-start":
+		if err := b.startLocalProxy(); err != nil {
+			f = b.status()
+			return fail(err)
+		}
+		f = b.status()
+		f.Notice = "Локальный прокси включён. Если подключаетесь впервые, нажмите «Добавить в Telegram»."
+		return f
+	case "telegram-local-stop", "telegram-local-forget":
+		forget := x.Op == "telegram-local-forget"
+		if err := b.stopLocalProxy(forget); err != nil {
+			f = b.status()
+			return fail(err)
+		}
+		f = b.status()
+		f.Notice = "Локальный прокси выключен. Выберите другое подключение в Telegram."
+		if forget {
+			f.Notice = "Параметры MTProto сброшены. Удалите прежний прокси в Telegram."
+		}
+		return f
 	case "telegram-start":
 		cfg := x.Telegram
 		if cfg == nil && b.prefs.Telegram != nil {
@@ -288,7 +320,7 @@ func (b *bridge) handle(x command) frame {
 			f.Notice = "Параметры VPS удалены с этого Mac. Удалите старый прокси и в Telegram."
 		}
 		return f
-	case "telegram-open", "telegram-details":
+	case "telegram-open", "telegram-details", "telegram-local-open", "telegram-local-details":
 		return fail(errors.New("Откройте настройки прокси в приложении Vetra."))
 	}
 	if x.Op == "theme" {

@@ -110,6 +110,9 @@ class PublicationTests(unittest.TestCase):
         markers=[token,b"-----BEGIN "+"PRIVATE KEY-----".encode(),b"/Users/"+b"fixture/Downloads",
                  b"Authorization: "+b"Bearer "+b"z"*35,b"https:"+b"//"+b"user:pass"+b"@example.org",
                  b"sk-"+b"z"*50,b"api_key = "+b'"'+b"z"*18+b'"']
+        markers.extend([b"tg://proxy?port=1443&secret=dd"+b"a"*32,
+                        b"https://t.me/socks?user=local&pass="+b"X"*26,
+                        b'{"localSecret":"'+b"B"*26+b'"}',b'{"secret":"'+b"a"*32+b'"}'])
         for marker in markers:
             with self.assertRaises(ValueError) as caught:privacy.review("README.md",marker)
             self.assertNotIn(marker.decode(),str(caught.exception))

@@ -52,6 +52,7 @@ for name, change in (
     ("MacOS/Vetra","code"), ("Helpers/VetraService","code"),
     ("MacOS/Vetra","permission"), ("Resources/web/panel.js","resource"), ("Resources/web/telegram.js","resource"),
     ("Resources/web/Onest-Variable.ttf","missing"), ("Resources/Licenses/Go.txt","missing"),
+    ("Resources/Licenses/Flowseal-TG-WS-Proxy.txt","missing"),
     ("Info.plist","path"), ("Info.plist","metadata"), ("Resources/web/panel.js","alias"),
     ("Info.plist","unreviewed"), ("MacOS/Vetra","symlink"),
 ):

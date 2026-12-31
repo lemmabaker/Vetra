@@ -1,4 +1,4 @@
-// Package telegram provides a user-session-only SOCKS5 endpoint backed by SSH.
+// Package telegram provides user-session-only MTProxy and SSH SOCKS5 endpoints.
 // The privileged network service never receives an SSH configuration.
 package telegram
 
@@ -114,11 +114,16 @@ func newProfile(c Config, old *Profile) Profile {
 // Endpoint is available only to the native "Add to Telegram" and manual
 // setup actions while the session is healthy.
 type Endpoint struct {
-	Port   int
-	Secret string
+	Port    int
+	Secret  string `json:"-"`
+	MTProto bool
 }
 
 func (e Endpoint) Link() string {
+	if e.MTProto {
+		args := url.Values{"server": {"127.0.0.1"}, "port": {strconv.Itoa(e.Port)}, "secret": {e.Secret}}
+		return (&url.URL{Scheme: "tg", Host: "proxy", RawQuery: args.Encode()}).String()
+	}
 	args := url.Values{"server": {"127.0.0.1"}, "port": {strconv.Itoa(e.Port)}, "user": {LocalUser}, "pass": {e.Secret}}
 	return (&url.URL{Scheme: "tg", Host: "socks", RawQuery: args.Encode()}).String()
 }

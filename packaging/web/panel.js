@@ -56,7 +56,13 @@ function modal(title,message,action,accept){
   (buttons.firstElementChild||$('closeDialog')).focus();
 }
 $('closeDialog').onclick=()=>$('dialog').close();
-$('dialog').addEventListener('close',()=>focusReturn?.focus({preventScroll:true}));
+$('dialog').addEventListener('close',e=>{
+  // The close event can arrive after the next control already took focus.
+  if(e.target.open)return;
+  if(document.activeElement===document.body||e.target.contains(document.activeElement))
+    focusReturn?.focus({preventScroll:true});
+  focusReturn=null;
+});
 $('dialog').addEventListener('click',e=>{
   if(e.target!==$('dialog'))return;
   const r=e.target.getBoundingClientRect();
@@ -645,9 +651,9 @@ function drawSettings(s,busy){
 $('login').onclick=()=>post('login',{value:frame.login?'off':'on'});
 $('loginItems').onclick=()=>post('settings');
 $('forget').onclick=()=>modal('Сбросить выбор профилей?','Vetra заново подберёт вариант при следующем подключении. Ваши домены сохранятся.','Сбросить',()=>post('forget'));
-$('remove').onclick=()=>modal('Сбросить данные Vetra?','Vetra завершит сеанс, снимет свои правила и удалит профили, настройки VPS, списки сайтов и сохранённый в Связке ключей пароль SSH. Прокси в Telegram нужно отключить отдельно. Приложение и параметры входа macOS останутся на Mac.','Удалить',()=>post('remove'));
+$('remove').onclick=()=>modal('Сбросить данные Vetra?','Vetra завершит сеанс, снимет свои правила и удалит профили, настройки обоих прокси Telegram, списки сайтов и сохранённый в Связке ключей пароль SSH. Прокси в Telegram нужно отключить отдельно. Приложение и параметры входа macOS останутся на Mac.','Удалить',()=>post('remove'));
 $('repair').onclick=()=>post('repair');
-$('quit').onclick=()=>state().enabled||telegramRunning()?modal('Выключить и выйти?',(telegramRunning()?(frame.telegram?.remembered?'Прокси Telegram остановится до следующего запуска Vetra. ':'Прокси Telegram остановится. Отключите его в клиенте. '):'')+(state().enabled?'Обход прекратится. ':'')+'Чтобы оставить Vetra в строке меню, закройте только окно.','Выйти',()=>post('quit')):post('quit');
+$('quit').onclick=()=>state().enabled||telegramRunning()?modal('Выключить и выйти?',(telegramRunning()?((!tgSSHRunning()||frame.telegram?.remembered)?'Прокси Telegram остановится до следующего запуска Vetra. ':'Прокси Telegram остановится. Отключите его в клиенте. '):'')+(state().enabled?'Обход прекратится. ':'')+'Чтобы оставить Vetra в строке меню, закройте только окно.','Выйти',()=>post('quit')):post('quit');
 function render(){
   if(!frame)return;
   const s=state(),busy=Boolean(frame.busy);

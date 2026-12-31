@@ -57,6 +57,7 @@ type statusMenu struct {
 	kickToggle, kickInfo                                                              id
 	updates                                                                           id
 	updateActions                                                                     map[int]id
+	localTitle, localStart, localOpen, localDetails, localStop                        id
 	tg, tgStart, tgStop, tgOpen, tgDetails, tgSettings                                id
 	tracking                                                                          bool
 	videoTrial, videoKeep                                                             id
@@ -181,11 +182,19 @@ func (d *desktop) makeTray() {
 	t.tg = item(m, "Telegram", "", "", 0, 0)
 	send(t.tg, "setImage:", trayIcon("paperplane", ""))
 	tgMenu := traySubmenu(t.tg, "Telegram")
+	t.localTitle = addHeader(tgMenu, "Без VPS · MTProto")
+	t.localStart = add(tgMenu, "Включить без VPS", "play", "", trayLocalStart)
+	t.localOpen = add(tgMenu, "Добавить в Telegram", "paperplane", "", trayLocalOpen)
+	t.localDetails = add(tgMenu, "Параметры MTProto…", "key", "", trayLocalDetails)
+	t.localStop = add(tgMenu, "Выключить локальный прокси", "stop", "", trayLocalStop)
+	separator(tgMenu)
+	addHeader(tgMenu, "Свой VPS · SOCKS5")
 	t.tgStart = add(tgMenu, "Подключить прокси", "play", "", trayTGStart)
 	t.tgOpen = add(tgMenu, "Добавить в Telegram", "paperplane", "", trayTGOpen)
 	t.tgDetails = add(tgMenu, "Параметры SOCKS5…", "key", "", trayTGDetails)
 	t.tgStop = add(tgMenu, "Отключить прокси", "stop", "", trayTGStop)
-	t.tgSettings = add(tgMenu, "Настроить VPS…", "slider.horizontal.3", "", trayTGSettings)
+	separator(tgMenu)
+	t.tgSettings = add(tgMenu, "Настройки Telegram…", "slider.horizontal.3", "", trayTGSettings)
 	if kick.Available || d.uiTest {
 		k := item(m, "Kick", "", "", 0, 0)
 		send(k, "setImage:", trayIcon("play.rectangle.on.rectangle", ""))
@@ -305,7 +314,20 @@ func (d *desktop) updateTray(f frame) {
 	send(t.cancel, "setHidden:", !model.Scanning && !model.Previewing)
 	send(t.cancel, "setEnabled:", model.CanCancel)
 	setHint(t.cancel, model.SearchHint)
-	setHint(t.tg, model.TGHint)
+	hint := model.TGHint
+	if model.LocalRunning && model.TGRunning {
+		hint = "MTProto и VPS"
+	} else if model.LocalRunning || f.LocalTelegram.Phase == "failed" || f.Telegram.Server == nil {
+		hint = model.LocalHint
+	}
+	setHint(t.tg, hint)
+	send(t.localTitle, "setTitle:", text(model.LocalHint))
+	send(t.localStart, "setHidden:", model.LocalRunning)
+	send(t.localStart, "setEnabled:", model.LocalCanStart)
+	for _, entry := range []id{t.localOpen, t.localDetails, t.localStop} {
+		send(entry, "setHidden:", !model.LocalRunning)
+		send(entry, "setEnabled:", model.LocalCanStop)
+	}
 	send(t.tg, "setEnabled:", f.Busy == "")
 	send(t.tgStart, "setHidden:", model.TGRunning || f.Telegram.Server == nil)
 	send(t.tgStart, "setEnabled:", model.TGCanStart)
@@ -315,10 +337,10 @@ func (d *desktop) updateTray(f frame) {
 		send(entry, "setHidden:", !model.TGActive)
 		send(entry, "setEnabled:", model.TGReady)
 	}
-	if model.TGRunning {
-		send(t.tgSettings, "setTitle:", text("Открыть настройки…"))
+	if model.LocalRunning && model.TGRunning {
+		send(t.tgOpen, "setTitle:", text("Добавить SOCKS5 в Telegram"))
 	} else {
-		send(t.tgSettings, "setTitle:", text("Настроить VPS…"))
+		send(t.tgOpen, "setTitle:", text("Добавить в Telegram"))
 	}
 	setHint(t.hd, model.HDHint)
 	send(t.hd, "setEnabled:", model.CanHD)
@@ -384,7 +406,11 @@ func (d *desktop) menuClick(tag int) {
 		}
 	case trayTGOpen, trayTGDetails:
 		if d.tray.model.TGReady {
-			d.telegramAction(tag == trayTGDetails)
+			d.telegramAction(tag == trayTGDetails, false)
+		}
+	case trayLocalOpen, trayLocalDetails:
+		if d.tray.model.LocalCanStop {
+			d.telegramAction(tag == trayLocalDetails, true)
 		}
 	case trayHDOn, trayHDOff, tray2KOn, tray2KOff:
 		cfg, ok := d.tray.model.twitchChange(tag, d.state.State.Config)

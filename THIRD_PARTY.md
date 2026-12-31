@@ -36,11 +36,15 @@
 
 ## Подключение Telegram
 
+В режиме «Без VPS» использована схема [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy/tree/22e3bb111c68856f873bd1514be59afadc07e605) из файлов `proxy/tg_ws_proxy.py`, `proxy/utils.py` и `proxy/config.py`. Copyright (c) 2026 Flowseal, [лицензия MIT](licenses/Flowseal-TG-WS-Proxy.txt). Текст лицензии включён в приложение. В [реализации на Go](internal/telegram/mtproto.go) адаптированы начальный заголовок MTProxy, выбор дата-центра, медиасоединения и преобразование транспортных потоков. [Подключение](internal/telegram/ws.go) использует Gorilla WebSocket, проверяет имя и сертификат сервера и ограничивает адреса сетями Telegram. Python, списки промежуточных прокси, внешние работники и обновления исходного приложения в поставку не входят.
+
+Спецификации Telegram описывают [транспорт MTProto](https://core.telegram.org/mtproto/mtproto-transports#transport-obfuscation), [двоичный WebSocket поверх HTTPS](https://core.telegram.org/mtproto/transports#websocket-over-https) и [ссылки MTProxy](https://core.telegram.org/api/links#mtproxy-links).
+
 В [списке разрешённых назначений](internal/telegram/socks.go) зафиксированы 14 [сетей Telegram](https://core.telegram.org/resources/cidr.txt). Используются три документированных [TCP-порта](https://core.telegram.org/mtproto/transports#tcp) и формат [локальной ссылки SOCKS5](https://core.telegram.org/api/links#socks5-proxy-links). При обновлении перепроверьте диапазоны по первоисточнику. Список не обновляется при запуске. Клиент Telegram и сервер SSH в дистрибутив не входят.
 
 ## Проверка происхождения
 
-Файлы `go.mod` и `go.sum` фиксируют модули Go. Файл [components.sha256](packaging/components.sha256) фиксирует содержимое зависимостей, лицензий, исходных профилей и импортированных данных. Команда `sh scripts/sources.sh` по запросу получает три закреплённых репозитория и сравнивает их с локальным деревом. Для обычной сборки на Mac она не нужна.
+Файлы `go.mod` и `go.sum` фиксируют модули Go. Файл [components.sha256](packaging/components.sha256) фиксирует содержимое зависимостей, лицензий, исходных профилей и импортированных данных. Команда `sh scripts/sources.sh` по запросу получает четыре закреплённых репозитория и сравнивает их с локальным деревом. Для обычной сборки на Mac она не нужна.
 
 ## Дополнительная сборка Kick
 

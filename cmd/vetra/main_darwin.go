@@ -62,6 +62,7 @@ type desktop struct {
 	updates                                    *desktopUpdates
 	confirmLaunch                              bool
 	proxy                                      *telegram.Controller
+	localProxy                                 *telegram.LocalController
 	header                                     windowHeader
 	app, delegate, window, web, button, status id
 	login                                      id
@@ -118,7 +119,7 @@ func main() {
 	}
 	pool := send(class("NSAutoreleasePool"), "new")
 	defer send(pool, "drain")
-	d := &desktop{bridge: b, proxy: &b.proxy, uiTest: slices.Contains(os.Args, "--ui-check"), index: filepath.Join(contents, "Resources", "web", "index.html")}
+	d := &desktop{bridge: b, proxy: &b.proxy, localProxy: &b.localProxy, uiTest: slices.Contains(os.Args, "--ui-check"), index: filepath.Join(contents, "Resources", "web", "index.html")}
 	b.prompts = d.telegramHooks()
 	b.askPassword = d.askSSHPassword
 	b.vault = darwinKeychain{}
@@ -155,6 +156,9 @@ func (d *desktop) installDelegate() {
 				if u.cancel != nil {
 					u.cancel()
 				}
+			}
+			if d.localProxy != nil {
+				d.localProxy.Stop()
 			}
 			if d.proxy != nil {
 				d.proxy.Stop()
@@ -451,7 +455,7 @@ func (d *desktop) receive(m id) {
 			if slices.Contains(os.Args, "--update-launch") {
 				update.NotifyReady()
 			}
-			fmt.Printf("OK AppKit, WebKit, desktop window, draggable header, native bridge, Onest, Telegram form, update settings, %d profiles and ten standard checks\n", len(core.All))
+			fmt.Printf("OK AppKit, WebKit, desktop window, draggable header, native bridge, Onest, Telegram MTProto and VPS, update settings, %d profiles and ten standard checks\n", len(core.All))
 			os.Exit(0)
 		default:
 			return
@@ -490,7 +494,10 @@ func (d *desktop) receive(m id) {
 		}
 		return
 	case "telegram-open", "telegram-details":
-		d.telegramAction(x.Op == "telegram-details")
+		d.telegramAction(x.Op == "telegram-details", false)
+		return
+	case "telegram-local-open", "telegram-local-details":
+		d.telegramAction(x.Op == "telegram-local-details", true)
 		return
 	case "login":
 		d.setLogin(x.Value == "on")
@@ -642,7 +649,12 @@ func (d *desktop) render(f frame) {
             document.getElementById('ribbon').getBoundingClientRect().width>0 &&
             [...document.fonts].some(font=>font.family.replace(/["']/g,'')==='Onest' && font.status==='loaded');
             openPage('telegram',true);
-            const proxyOK=document.getElementById('tgHost').getBoundingClientRect().width>0 &&
+            document.getElementById('tgModeLocal').click();
+            const localOK=document.getElementById('tgLocalStart').getBoundingClientRect().width>0 &&
+              document.getElementById('tgHost').getBoundingClientRect().width===0 &&
+              document.getElementById('tgOpen').disabled && !document.querySelector('#tgLocalPane input');
+            document.getElementById('tgModeVPS').click();
+            const proxyOK=localOK && document.getElementById('tgHost').getBoundingClientRect().width>0 &&
               document.getElementById('tgConnect').getBoundingClientRect().height>0 &&
               document.getElementById('tgOpen').disabled && document.querySelectorAll('#tgForm input').length===4 &&
               document.querySelectorAll('[data-auth][aria-pressed=true]').length===1 &&
