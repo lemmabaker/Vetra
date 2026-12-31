@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	Version         = "1.11.0"
+	Version         = "1.11.1"
 	EngineVersion   = "1.0.9"
 	FlowsealVersion = "2.0.0"
 	BundleID        = "org.vetra.community"

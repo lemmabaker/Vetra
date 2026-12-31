@@ -37,6 +37,8 @@ const (
 	trayDownload
 	trayInstall
 	trayCancelDownload
+	trayKickOpen
+	trayKickStop
 )
 
 type trayLine struct{ Title, Symbol string }

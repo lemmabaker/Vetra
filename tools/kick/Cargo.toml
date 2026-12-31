@@ -1,0 +1,30 @@
+[package]
+name = "vetra-kick"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[profile.release]
+opt-level = 2
+debug = false
+panic = "abort"
+codegen-units = 8
+
+[dependencies]
+rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring"] }
+nym-sdk = { path = "sdk", default-features = false, features = ["socks5", "tls-ring"] }
+nym-socks5-client-core = { path = "socks", default-features = false, features = ["tls-ring"] }
+tokio = { version = "=1.54.1", features = ["io-std", "rt-multi-thread", "net", "macros", "io-util", "time", "sync", "signal"] }
+tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "=1.0.10"
+
+[patch.crates-io]
+nym-sdk = { path = "sdk" }
+nym-socks5-client-core = { path = "socks" }
+nym-socks5-proxy-helpers = { path = "helpers" }
+nym-socks5-requests = { path = "requests" }
+nym-ordered-buffer = { path = "order" }
+nym-service-providers-common = { path = "services" }

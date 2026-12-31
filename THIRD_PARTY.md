@@ -39,3 +39,9 @@
 ## Проверка происхождения
 
 Файлы `go.mod` и `go.sum` фиксируют модули Go. Файл [components.sha256](packaging/components.sha256) фиксирует содержимое зависимостей, лицензий, исходных профилей и импортированных данных. Команда `sh scripts/sources.sh` по запросу получает три закреплённых репозитория и сравнивает их с локальным деревом. Для обычной сборки на Mac она не нужна.
+
+## Дополнительная сборка Kick
+
+Параметр `--kick-lab` добавляет [nym-sdk](https://crates.io/crates/nym-sdk/4.0.0) с [Network Requester](https://nym.com/docs/developers/rust/socks5) версии 4.0.0. Исходные фрагменты для применения изменений в `prepare.py` взяты из [проекта Nym](https://github.com/nymtech/nym) и используются для проверки точного совпадения. Манифесты этих библиотек указывают Apache-2.0. Копия текста лицензии есть в [licenses/purego.txt](licenses/purego.txt). [Описание локальных изменений](tools/kick/README.md) и [список версий](tools/kick/Cargo.lock) доступны для проверки. Сами библиотеки скачиваются при тестовой сборке и сохраняют свои лицензии.
+
+Перед распространением бинарной сборки необходимо уточнить лицензии отдельных исходных файлов. Например, [манифест nym-node-requests](https://github.com/nymtech/nym/blob/fae2c2a0bb856f4be52d314dd1851ae4c50f92ae/nym-node/nym-node-requests/Cargo.toml#L7) наследует [Apache-2.0 из workspace](https://github.com/nymtech/nym/blob/fae2c2a0bb856f4be52d314dd1851ae4c50f92ae/Cargo.toml#L226), а [файл models.rs](https://github.com/nymtech/nym/blob/fae2c2a0bb856f4be52d314dd1851ae4c50f92ae/nym-node/nym-node-requests/src/api/v2/node/models.rs#L2) содержит заголовок GPL-3.0-only. Нужно определить, какие компоненты входят в бинарник, и подготовить соответствующие уведомления и исходные материалы. Публичный выпуск экспериментальной сборки не подготовлен.

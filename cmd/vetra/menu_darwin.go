@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"vetra/internal/core"
+	"vetra/internal/kick"
 )
 
 func menu(name string) id {
@@ -53,6 +54,7 @@ func (d *desktop) makeMenu() {
 // The status menu is owned by AppKit and works even before a window or
 // web view has been created. Keep item identities stable during tracking.
 type statusMenu struct {
+	kickStart, kickInfo, kickStop                                                     id
 	updates                                                                           id
 	updateActions                                                                     map[int]id
 	tg, tgStart, tgStop, tgOpen, tgDetails, tgSettings                                id
@@ -184,6 +186,15 @@ func (d *desktop) makeTray() {
 	t.tgDetails = add(tgMenu, "Параметры SOCKS5…", "key", "", trayTGDetails)
 	t.tgStop = add(tgMenu, "Отключить прокси", "stop", "", trayTGStop)
 	t.tgSettings = add(tgMenu, "Настроить VPS…", "slider.horizontal.3", "", trayTGSettings)
+	if kick.Available || d.uiTest {
+		k := item(m, "Kick", "", "", 0, 0)
+		send(k, "setImage:", trayIcon("play.rectangle.on.rectangle", ""))
+		km := traySubmenu(k, "Kick")
+		t.kickInfo = addHeader(km, "Через Nym · "+kick.Domains())
+		t.kickStart = add(km, "Открыть в отдельном окне…", "play.rectangle", "", trayKickOpen)
+		t.kickStop = add(km, "Закрыть окно Kick", "stop", "", trayKickStop)
+		d.kickMenu()
+	}
 	t.hd = item(m, "Twitch HD", "", "", 0, 0)
 	send(t.hd, "setImage:", trayIcon("play.tv", ""))
 	hdMenu := traySubmenu(t.hd, "Twitch HD")
@@ -351,6 +362,10 @@ func (d *desktop) menuClick(tag int) {
 		return
 	}
 	switch tag {
+	case trayKickOpen:
+		d.openKick()
+	case trayKickStop:
+		d.closeKick(false)
 	case trayUpdates:
 		d.updateAction("update-check", "", true)
 	case trayDownload:

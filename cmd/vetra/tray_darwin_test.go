@@ -169,6 +169,28 @@ func exerciseNativeTray() {
 		noPanel()
 		fmt.Println("native", name, "->", title(d.tray.header))
 	}
+	assertMenu(enabled(d.tray.kickStart) && !visible(d.tray.kickStop), "cold Kick controls")
+	ka := kickPrompt()
+	assertMenu(nativeBool(send(ka, "accessoryView"), "isMemberOfClass:", class("NSTextField")) && read(send(send(ka, "accessoryView"), "stringValue")) == "" && send(send(ka, "buttons"), "count") == 3, "Kick consent must not request credentials")
+	assertMenu(title(send(send(ka, "buttons"), "objectAtIndex:", 0)) == "Отмена", "Kick opt-in must be explicit")
+	send(ka, "release")
+	kc, stop := context.WithCancel(context.Background())
+	d.kick = &kickSession{cancel: stop}
+	d.kickMenu()
+	assertMenu(!visible(d.tray.kickStart) && enabled(d.tray.kickStop), "running Kick session")
+	assertMenu(title(d.tray.kickStop) == "Отменить подключение", "cancel during setup")
+	d.kick.attempt = 5
+	d.kickMenu()
+	assertMenu(title(d.tray.kickInfo) == "Подключаюсь к Nym · попытка 5…" && enabled(d.tray.kickStop), "retry progress")
+	d.kick.running = true
+	d.kickMenu()
+	assertMenu(title(d.tray.kickStop) == "Закрыть окно Kick", "close only active browser")
+	d.closeKick(false)
+	assertMenu(kc.Err() != nil && !enabled(d.tray.kickStop), "Kick cancellation")
+	d.kick = nil
+	d.kickMenu()
+	noPanel()
+	fmt.Println("OK private Kick session, native prompt and cancellation")
 	assertMenu(enabled(d.tray.tgSettings) && !visible(d.tray.tgStart) && !visible(d.tray.tgStop), "cold proxy controls")
 	server := dummyServer()
 	idle := f

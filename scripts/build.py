@@ -13,6 +13,7 @@ import re
 import shutil
 import stat
 import struct
+import sys
 import subprocess as sp
 import tempfile
 import zipfile
@@ -63,7 +64,7 @@ def sign(path, identity):
     else:
         run(RC,"sign","--binary-identifier",identity,path)
 
-def compile_go(work, pkg, output, helper_hash="", engine=None):
+def compile_go(work, pkg, output, helper_hash="", engine=None, kick_lib=None):
     ldflags = "-s -w -buildid="
     if helper_hash:
         ldflags += " -X main.helperHash=" + helper_hash
@@ -76,8 +77,15 @@ def compile_go(work, pkg, output, helper_hash="", engine=None):
     for arch in ARCHES:
         path = work / (pkg+"-"+arch)
         print("Building",pkg,arch, flush=True)
-        run("go","build",*flags,"-o",path,"./cmd/"+pkg,
-            env=dict(os.environ,GOOS="darwin",GOARCH=arch,CGO_ENABLED="0"))
+        env=dict(os.environ,GOOS="darwin",GOARCH=arch,CGO_ENABLED="0")
+        tags=[]
+        if kick_lib is not None:
+            if not MAC or pkg!="vetra":
+                raise SystemExit("Kick can only be linked into the unprivileged GUI")
+            from kick_lab import go_env
+            env.update(go_env(arch,kick_lib[arch]))
+            tags=["-tags","vetra_kick,netgo,osusergo"]
+        run("go","build",*flags,*tags,"-o",path,"./cmd/"+pkg,env=env)
         if engine and engine.read_bytes() not in path.read_bytes():
             raise SystemExit("toolchain did not embed the signed engine")
         if helper_hash and helper_hash.encode() not in path.read_bytes():
@@ -128,6 +136,11 @@ def zip_application(archive):
             assert bool((item.external_attr>>16)&0o111) == (file in (GUI,SERVICE))
 
 def main():
+    lab = sys.argv[1:]==["--kick-lab"]
+    if sys.argv[1:] and not lab:
+        raise SystemExit("Usage: scripts/build.py [--kick-lab]")
+    if lab and not MAC:
+        raise SystemExit("The local Kick experiment requires macOS")
     if os.sys.flags.optimize:
         raise SystemExit("Python optimization disables release assertions")
     if not MAC and not RC:
@@ -159,9 +172,13 @@ def main():
         print("Signed engine SHA256",digest(engine),flush=True)
         compile_go(work,"vetra-service",SERVICE,engine=engine)
         sign(SERVICE,ID+".service")
+        libraries=None
+        if lab:
+            from kick_lab import compile_library
+            libraries=compile_library(work)
         for attempt in range(3):
             service_hash = digest(SERVICE)
-            compile_go(work,"vetra",GUI,helper_hash=service_hash)
+            compile_go(work,"vetra",GUI,helper_hash=service_hash,kick_lib=libraries)
             sign(APP,ID)
             if digest(SERVICE)==service_hash:
                 break
@@ -171,6 +188,9 @@ def main():
             run("/usr/bin/codesign","--verify","--strict","--deep","--all-architectures",APP)
         print("Signed helper SHA256",service_hash,flush=True)
         run(os.sys.executable,"scripts/verify-bundle.py",APP,engine)
+        if lab:
+            print("Local experiment only. No update archive was produced.",flush=True)
+            return
         staged = work / archive.name
         zip_application(staged)
         run(os.sys.executable,"scripts/verify-bundle.py",staged,engine)

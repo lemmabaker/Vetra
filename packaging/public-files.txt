@@ -27,6 +27,7 @@ cmd/vetra/drag_darwin_test.go
 cmd/vetra/icon_test.go
 cmd/vetra/keychain_darwin.go
 cmd/vetra/keychain_darwin_test.go
+cmd/vetra/kick_darwin.go
 cmd/vetra/logo_darwin.go
 cmd/vetra/main_darwin.go
 cmd/vetra/menu_darwin.go
@@ -78,6 +79,13 @@ internal/delivery/stream_test.go
 internal/delivery/worker.go
 internal/delivery/youtube.go
 internal/delivery/youtube_test.go
+internal/kick/native_darwin.go
+internal/kick/native_disabled.go
+internal/kick/profile_test.go
+internal/kick/relay.go
+internal/kick/route.go
+internal/kick/route_test.go
+internal/kick/session_darwin.go
 internal/local/identity_darwin.go
 internal/local/identity_linux.go
 internal/local/panel.go
@@ -161,6 +169,7 @@ scripts/cross-engine.py
 scripts/dmg.py
 scripts/guide.py
 scripts/icon.cjs
+scripts/kick_lab.py
 scripts/prepare.py
 scripts/privacy.py
 scripts/release_files.py
@@ -175,5 +184,11 @@ scripts/ui-check.js
 scripts/ui-telegram.js
 scripts/ui-updates.js
 scripts/verify-bundle.py
+tools/kick/Cargo.lock
+tools/kick/Cargo.toml
+tools/kick/README.md
+tools/kick/prepare.py
+tools/kick/src/lib.rs
+tools/kick/src/requester.rs
 tools/verify-update/main.go
 tools/verify/main.go

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 	"vetra/internal/core"
+	"vetra/internal/kick"
 	"vetra/internal/telegram"
 	"vetra/internal/update"
 )
@@ -57,6 +58,7 @@ func fileURL(path string) id { return send(class("NSURL"), "fileURLWithPath:", t
 func init()                  { runtime.LockOSThread() }
 
 type desktop struct {
+	kick                                       *kickSession
 	updates                                    *desktopUpdates
 	confirmLaunch                              bool
 	proxy                                      *telegram.Controller
@@ -80,6 +82,10 @@ type desktop struct {
 }
 
 func main() {
+	// Exit before initializing any UI, credentials, update service or settings.
+	if len(os.Args) > 1 && os.Args[1] == kick.AgentFlag {
+		os.Exit(kick.Agent())
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		panic(err)
@@ -141,6 +147,7 @@ func (d *desktop) installDelegate() {
 			return 1
 		}},
 		{Cmd: named("applicationWillTerminate:"), Fn: func(id, sel, id) {
+			d.closeKick(true)
 			if u := d.updates; u != nil {
 				if u.replaced {
 					return

@@ -50,7 +50,7 @@ def categories(data,personal=(),check_email=False):
 def review(name,body,personal=()):
     rel=name.removeprefix("Vetra/")
     first_party=(not rel.startswith(("vendor/","third_party/","licenses/","Vetra.app/"))
-                 and PurePosixPath(rel).suffix in {".md",".go",".swift",".py",".js",".html",".sh",".yaml",".yml",".css"})
+                 and PurePosixPath(rel).suffix in {".md",".go",".rs",".toml",".lock",".swift",".py",".js",".html",".sh",".yaml",".yml",".css"})
     found=categories(name.encode(),personal) | categories(body,personal,first_party)
     if found:
         raise ValueError("Blocked release entry (%s). No matching values logged." % ", ".join(sorted(found)))

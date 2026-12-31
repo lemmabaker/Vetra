@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Negative and positive checks for publication boundaries. No network."""
 import hashlib
+import importlib.util
+import io
 import os
 from pathlib import Path
+import shlex
+import tarfile
 import tempfile
 import stat
 import subprocess as sp
@@ -11,6 +15,7 @@ from unittest import mock
 import zipfile
 
 import dmg
+import kick_lab
 import privacy
 import release_files as release
 
@@ -110,6 +115,95 @@ class PublicationTests(unittest.TestCase):
             self.assertNotIn(marker.decode(),str(caught.exception))
         privacy.review("cmd/vetra/main.go",b"//go:embed MenuLogo@2x.png")
         privacy.review("licenses/notice.txt",b"upstream"+b"@example.org")
+
+    def test_private_contact_in_native_source(self):
+        contact=b"developer"+b"@"+b"example.invalid"
+        for name in ("src/lib.rs", "Cargo.toml", "Cargo.lock"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "contact address"):
+                privacy.review("tools/kick/"+name,contact)
+
+    def requester_builder(self):
+        spec = importlib.util.spec_from_file_location(
+            "test_kick_prepare", kick_lab.ROOT / "tools/kick/prepare.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_requester_source_integrity(self):
+        module = self.requester_builder()
+        expected = {"nym-sdk", "nym-socks5-client-core", "nym-socks5-requests",
+                    "nym-ordered-buffer", "nym-service-providers-common",
+                    "nym-socks5-proxy-helpers"}
+        self.assertEqual(set(module.SOURCES), expected)
+        for name, (directory, checksum) in module.SOURCES.items():
+            self.assertRegex(checksum, "^[0-9a-f]{64}$")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                module.unpack(name, b"tampered", self.root)
+            self.assertFalse((self.root / directory).exists())
+        with self.assertRaisesRegex(ValueError, "unapproved"):
+            module.download("unreviewed")
+
+    def test_requester_archive_boundaries(self):
+        module = self.requester_builder()
+        for idx, (name, kind) in enumerate((
+                ("../other", tarfile.REGTYPE), ("src/../../escape", tarfile.REGTYPE),
+                ("link", tarfile.SYMTYPE), ("hard", tarfile.LNKTYPE),
+                ("pipe", tarfile.FIFOTYPE), ("src/lib.rs", tarfile.REGTYPE))):
+            dest = self.root / str(idx)
+            dest.mkdir()
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tgz:
+                member = tarfile.TarInfo("test-"+module.VERSION+"/"+name)
+                member.type = kind
+                if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
+                    member.linkname = "../escape"
+                tgz.addfile(member)
+            body = buf.getvalue()
+            pins = {"test": ("test", hashlib.sha256(body).hexdigest())}
+            with mock.patch.object(module, "SOURCES", pins):
+                if idx == 5:
+                    module.unpack("test", body, dest)
+                    self.assertTrue((dest/"test/src/lib.rs").is_file())
+                else:
+                    with self.assertRaises(ValueError):
+                        module.unpack("test", body, dest)
+                self.assertFalse((dest / "escape").exists())
+                self.assertFalse((dest / "other").exists())
+
+    def test_requester_patch_fails_on_source_drift(self):
+        module = self.requester_builder()
+        for original in ("absent", "part part"):
+            src = self.put("original.rs", original)
+            with self.assertRaisesRegex(ValueError, "layout changed"):
+                module.edit(src, "part", "replacement")
+            self.assertEqual(src.read_text(), original)
+
+    def test_native_build_isolates_caches(self):
+        outside = self.root.parent / "custom rust cache"
+        with mock.patch.dict(os.environ, {"CARGO_HOME":str(outside),"RUSTC_WRAPPER":"unused",
+                                          "RUSTFLAGS":"unused","CARGO_ENCODED_RUSTFLAGS":"unused"}):
+            settings = kick_lab.build_env(self.root)
+        flags = settings["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+        self.assertIn("--remap-path-prefix="+str(outside.resolve())+"=/registry",flags)
+        self.assertIn("--remap-path-prefix="+str(self.root)+"=/build",flags)
+        for key in ("CFLAGS","CXXFLAGS"):
+            self.assertIn("-ffile-prefix-map="+str(outside.resolve())+"=/registry",
+                          shlex.split(settings[key]))
+        self.assertNotIn("unused",flags)
+        self.assertNotIn("RUSTFLAGS",settings)
+        self.assertNotIn("RUSTC_WRAPPER",settings)
+        self.assertEqual(settings["MACOSX_DEPLOYMENT_TARGET"],"14.0")
+        for arch in ("arm64","amd64"):
+            env = kick_lab.go_env(arch,outside)
+            self.assertEqual(env["MACOSX_DEPLOYMENT_TARGET"],"14.0")
+            self.assertIn('"-L'+str(outside)+'"',env["CGO_LDFLAGS"])
+        for path in ('bad"dir','bad\rdir','bad\ndir','bad\\dir'):
+            with self.assertRaises(ValueError):
+                kick_lab.go_env("arm64",Path(path))
+        with self.assertRaises(ValueError):
+            kick_lab.go_env("unexpected",outside)
+        with self.assertRaises(ValueError):
+            kick_lab.build_env(self.root / "bad\x1fdir")
 
     def test_denylist(self):
         secret=self.root.parent/"private-list"
