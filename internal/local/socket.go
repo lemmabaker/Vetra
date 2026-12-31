@@ -1,4 +1,4 @@
-// Package local is the only client/daemon interface. No TCP listeners.
+// Package local uses an authenticated Unix socket for all panel/daemon IPC.
 package local
 
 import (
@@ -100,6 +100,10 @@ func panelClient(conn *net.UnixConn, panel Panel) bool {
 }
 
 func Serve(ctx context.Context, l *net.UnixListener, owner int, panel Panel, handle Handler) error {
+	return ServeWithKick(ctx, l, owner, panel, handle, nil)
+}
+
+func ServeWithKick(ctx context.Context, l *net.UnixListener, owner int, panel Panel, handle Handler, port *KickPort) error {
 	if panel.PID < 2 || panel.Started <= 0 {
 		return errors.New("invalid panel process")
 	}
@@ -138,6 +142,12 @@ func Serve(ctx context.Context, l *net.UnixListener, owner int, panel Panel, han
 			}
 			private := panel.UID == owner && panelClient(conn, panel)
 			if !private && (r.Op != "status" || r.Config != nil) {
+				return
+			}
+			if r.Op == kickLeaseCommand {
+				if private && r.Config == nil && port != nil {
+					port.offer(ctx, conn)
+				}
 				return
 			}
 			job, cancel := context.WithTimeout(ctx, 16*time.Second)

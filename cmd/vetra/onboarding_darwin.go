@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"vetra/internal/core"
+	"vetra/internal/kick"
 )
 
 // Used by the menu and the panel. This prompt is native and always runs on
@@ -16,6 +17,9 @@ func (d *desktop) firstActivation(cfg core.Config) string {
 		lines = append(lines, "Настройки DNS останутся системными.")
 	} else {
 		lines = append(lines, "Для YouTube, Twitch, Kick и Roblox Vetra временно добавит правила DNS для всех пользователей Mac. На общем или рабочем Mac можно оставить системный DNS.")
+	}
+	if kick.Available && cfg.KickAllowed() {
+		lines = append(lines, kickDisclosure)
 	}
 	if !cfg.DisableHealth {
 		lines = append(lines, "В фоне Vetra проверяет соединение с Apple, YouTube, Discord и выбранными вами сайтами. Они видят IP и время запроса. Проверки можно выключить в «Стратегии».")

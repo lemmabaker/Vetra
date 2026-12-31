@@ -13,7 +13,7 @@ func TestStrictSystemModeDropsExternalConsent(t *testing.T) {
 	cfg := core.Defaults()
 	cfg.TwitchHD, cfg.Twitch2K, cfg.ExternalPreviewDNS = true, true, true
 	cfg.SystemDNSOnly = true
-	if o := For(cfg); len(o.Domains()) != 0 || o.TwitchHD || o.Twitch2K || o.Preview || o.ExternalPreviewDNS || o.Direct || o.YouTube {
+	if o := For(cfg); len(o.Domains()) != 0 || o.TwitchHD || o.Twitch2K || o.Preview || o.ExternalPreviewDNS || o.Direct || o.YouTube || o.Kick {
 		t.Fatal("unvalidated opt-out ignored")
 	}
 	c, err := cfg.Validate()
@@ -21,7 +21,9 @@ func TestStrictSystemModeDropsExternalConsent(t *testing.T) {
 		t.Fatal("opt-out failed", err)
 	}
 	c.SystemDNSOnly = false
-	if !c.Equal(core.Defaults()) {
+	want := core.Defaults()
+	want.DisableKick = true // switching DNS back must not restore a third-party route
+	if c.KickAllowed() || !c.Equal(want) {
 		t.Fatal("external consent brought back")
 	}
 }

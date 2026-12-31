@@ -81,6 +81,8 @@ internal/delivery/youtube.go
 internal/delivery/youtube_test.go
 internal/kick/native_darwin.go
 internal/kick/native_disabled.go
+internal/kick/pool.go
+internal/kick/pool_test.go
 internal/kick/profile_test.go
 internal/kick/relay.go
 internal/kick/route.go
@@ -88,6 +90,8 @@ internal/kick/route_test.go
 internal/kick/session_darwin.go
 internal/local/identity_darwin.go
 internal/local/identity_linux.go
+internal/local/kick.go
+internal/local/kick_test.go
 internal/local/panel.go
 internal/local/panel_darwin.go
 internal/local/panel_linux.go

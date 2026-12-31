@@ -35,6 +35,7 @@ type Options struct {
 	TwitchHD           bool
 	Twitch2K           bool
 	Include            []string
+	Kick               bool // true only while the matching local TCP listener is reserved
 	YouTube            bool
 	Exclude            []string
 }
@@ -403,6 +404,19 @@ func (h *handler) answer(ctx context.Context, raw []byte, tcp bool) []byte {
 		return pack(m.RCode)
 	default:
 		return pack(dns.RCodeRefused)
+	}
+	// The existing kick.com suffix also covers the player and CDN. Only
+	// these two exact names use the session listener. Never publish an
+	// alternative address, HTTPS hint, or a loopback edge to PF.
+	if h.opts.Kick && h.opts.Direct && (host == "kick.com" || host == "web.kick.com") &&
+		!core.Matches(host, h.opts.Include) && !core.Matches(host, h.opts.Exclude) {
+		if q.Type == dns.TypeA {
+			reply.Answers = []dns.Resource{{
+				Header: dns.ResourceHeader{Name: q.Name, Class: dns.ClassINET, Type: dns.TypeA, TTL: 3},
+				Body:   &dns.AResource{A: [4]byte{127, 0, 0, 1}},
+			}}
+		}
+		return pack(dns.RCodeSuccess)
 	}
 	// YouTube must stay on the selected packet profile. Never forward a
 	// googlevideo.com address to the direct table or the Twitch resolver.

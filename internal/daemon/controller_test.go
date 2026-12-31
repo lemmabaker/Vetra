@@ -604,3 +604,32 @@ func TestBackgroundPrivacyKeepsLocalSupervisionAndManualChecks(t *testing.T) {
 		t.Fatal("local supervision disabled")
 	}
 }
+
+type kickDriver struct {
+	fakeDriver
+	route string
+}
+
+func (d *kickDriver) KickRoute() string { return d.route }
+func TestKickOnlyDuringActiveDelivery(t *testing.T) {
+	d := &kickDriver{route: "armed"}
+	c := New(Defaults(), Deps{Engine: d})
+	for _, phase := range []string{"off", "starting", "paused", "failed", "active", "stopping"} {
+		c.state.Phase = phase
+		c.publish()
+		if (c.Snapshot().KickRoute == "armed") != (phase == "active") {
+			t.Fatal("stale listener", phase)
+		}
+	}
+	d.route = "busy"
+	c.state.Phase = "active"
+	c.publish()
+	if c.Snapshot().KickRoute != "busy" {
+		t.Fatal("port conflict missing")
+	}
+	c.prefs.Config.DisableKick = true
+	c.publish()
+	if c.Snapshot().KickRoute != "" {
+		t.Fatal("opt out ignored")
+	}
+}

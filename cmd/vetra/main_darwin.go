@@ -549,6 +549,9 @@ func (d *desktop) request(x command) {
 			if status && d.pending == "" {
 				f.Login = send(d.login, "status") == 1
 				if reflect.DeepEqual(f, d.state) && (d.tray.feedback == "" || time.Now().Before(d.tray.feedbackUntil)) {
+					if d.kick == nil && kick.Available && kickActive(f) {
+						d.syncKick()
+					}
 					return
 				}
 			}
@@ -563,6 +566,7 @@ func (d *desktop) render(f frame) {
 	f.Login = send(d.login, "status") == 1
 	d.updateTray(f)
 	d.state = f
+	d.syncKick()
 	d.state.Notice = ""
 	d.state.Error = ""
 	d.state.Busy = ""

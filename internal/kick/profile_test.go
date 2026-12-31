@@ -54,49 +54,35 @@ func TestRefuseProfileReplacement(t *testing.T) {
 	}
 }
 
-func TestNoDirectoryRequestBeforeValidation(t *testing.T) {
-	root := t.TempDir()
-	for _, invalid := range []string{"", "some_name", "kick.com/sample", "https://kick.com/u?ref=test", "https://other.invalid/", "--debug"} {
-		err := isolated(context.Background(), root, "unavailable", "unavailable", invalid, nil, func() {
-			t.Error("attempted to start a browser")
-		})
-		if err != ErrChannel {
-			t.Fatal("input reached relay setup")
-		}
-	}
-}
-
-func TestPrivateBrowserEnvironment(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+func TestPrivateRelayEnvironment(t *testing.T) {
 	t.Setenv("SESSION_SHOULD_NOT_ESCAPE", "private")
-	t.Setenv("SSLKEYLOGFILE", "should-not-exist")
+	t.Setenv("SSLKEYLOGFILE", "unused")
 	t.Setenv("ALL_PROXY", "unwanted")
 	t.Setenv("SSH_AUTH_SOCK", "unwanted")
-	app := fixture(t, `set -eu
+	script := `set -eu
 test "${SESSION_SHOULD_NOT_ESCAPE-unset}" = unset
 test "${SSLKEYLOGFILE-unset}" = unset
 test "${ALL_PROXY-unset}" = unset
 test "${SSH_AUTH_SOCK-unset}" = unset
-test "$HOME" != "$TMPDIR"
+test "$HOME" -ef .
 test "$TMPDIR" -ef .
-test "$TMPDIR/../browser" -ef "${1#--user-data-dir=}"
-test -d "$TMPDIR/../relay"
-if test "$HOME" -ef "$TMPDIR/../relay"; then exit 31; fi
-test -f "$HOME/home-marker"
 echo test >"$TMPDIR/temporary-file"
-`)
-	if err := os.WriteFile(filepath.Join(home, "home-marker"), []byte("fixture"), 0600); err != nil {
-		t.Fatal(err)
-	}
+` + waiting
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	err := isolated(ctx, root, fixture(t, waiting), app, "https://kick.com/sample", nil, func() {})
-	if err != nil {
+	exe := fixture(t, script)
+	if err := withProfile(root, func(dir string) error {
+		r, e := startRelay(ctx, exe, dir, time.Second)
+		if e != nil {
+			return e
+		}
+		r.close()
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if files, e := os.ReadDir(root); e != nil || len(files) > 0 {
-		t.Fatal("temporary browser data remained after exit")
+		t.Fatal("relay data remained after exit")
 	}
 }

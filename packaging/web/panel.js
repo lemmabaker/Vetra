@@ -76,7 +76,9 @@ function applyTheme(){
 themeQuery.addEventListener('change',applyTheme);
 $('theme').onclick=()=>post('theme',{value:dark()?'light':'dark'});
 all('[data-theme-choice]').forEach(n=>n.onclick=()=>post('theme',{value:n.dataset.themeChoice}));
-function dirty(){return draft&&JSON.stringify(draft)!==JSON.stringify(state()?.config)}
+// The Kick switch belongs to the native menu. It is never a pending panel edit.
+function planKey(cfg){return JSON.stringify(cfg,(key,value)=>key==='disableKick'?undefined:value)}
+function dirty(){return draft&&planKey(draft)!==planKey(state()?.config)}
 function openPage(target,force=false){
   if(!frame||!['home','strategy','sites','log','settings','telegram'].includes(target))return;
   if(!force&&page==='strategy'&&dirty()&&target!==page){
@@ -417,6 +419,16 @@ function drawPlan(s,busy){
   $('tryVideo').disabled=busy||dirty()||!!s.stage;
   $('trialNote').textContent=dirty()?'Сначала сохраните изменения.':s.stage?'Дождитесь окончания проверки.':'Если страница открывается, а ролик зависает, попробуйте другой профиль на 90 секунд. Без подтверждения вернётся прежний.';
   $('dnsNote').textContent=draft.systemDNSOnly?'Vetra оставит DNS системы без изменений. Подбор адресов и внешние службы выключены.':s.dnsIssue||'Временные правила DNS действуют для всех пользователей Mac. Включите этот режим, чтобы оставить системный DNS и отключить внешние службы.';
+  const nym=frame.kickModule&&!s.config.disableKick&&!draft.disableDirect&&!draft.systemDNSOnly&&
+    !['kick.com','web.kick.com'].some(host=>matches(host,draft.include||[])||matches(host,draft.exclude||[]));
+  const title=nym?'Roblox, Twitch и видео Kick напрямую':'Roblox, Twitch и Kick напрямую';
+  $('directTitle').textContent=title;
+  $('disableDirect').setAttribute('aria-label',title);
+  $('directNote').textContent=nym
+    ?s.kickRoute==='busy'?'Локальный порт 443 недоступен. Kick работает без Nym.'
+    :s.phase==='active'&&s.dnsIssue?'Временный DNS недоступен. Kick работает без Nym.'
+    :'Игра и видео идут напрямую. Для сайта и API Kick используется Nym. Управление в меню V → Kick.'
+    :'Открывать игру, эфиры, чат и записи без обработки трафика. Это может затронуть другие сайты на тех же IP.';
   $('twitch2K').disabled=busy||!draft.twitchHD;
   $('twitch2KNote').textContent=!draft.twitchHD
     ?'Сначала включите Twitch HD. Для 1440p нужен источник в 2K и вход в Twitch.'

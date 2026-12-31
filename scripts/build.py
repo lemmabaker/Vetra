@@ -64,8 +64,12 @@ def sign(path, identity):
     else:
         run(RC,"sign","--binary-identifier",identity,path)
 
-def compile_go(work, pkg, output, helper_hash="", engine=None, kick_lib=None):
+def compile_go(work, pkg, output, helper_hash="", engine=None, kick_lib=None, kick_service=False):
     ldflags = "-s -w -buildid="
+    if kick_service:
+        if pkg != "vetra-service" or not MAC:
+            raise SystemExit("Kick listener requires the macOS session service")
+        ldflags += " -X main.kickLab=1"
     if helper_hash:
         ldflags += " -X main.helperHash=" + helper_hash
     flags = ["-mod=vendor","-trimpath","-buildvcs=false","-ldflags",ldflags]
@@ -170,7 +174,7 @@ def main():
         engine.chmod(0o755)
         sign(engine,ID+".nfqws2")
         print("Signed engine SHA256",digest(engine),flush=True)
-        compile_go(work,"vetra-service",SERVICE,engine=engine)
+        compile_go(work,"vetra-service",SERVICE,engine=engine,kick_service=lab)
         sign(SERVICE,ID+".service")
         libraries=None
         if lab:

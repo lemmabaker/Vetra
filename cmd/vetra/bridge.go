@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 	"vetra/internal/core"
+	"vetra/internal/kick"
 	"vetra/internal/local"
 	"vetra/internal/netcheck"
 	"vetra/internal/telegram"
@@ -29,9 +30,10 @@ var helperHash string
 
 type command struct {
 	core.Request
-	approval string           // supplied by AppKit only
-	Value    string           `json:"value,omitempty"`
-	Telegram *telegram.Config `json:"telegram,omitempty"`
+	kickChange bool             // native settings action only
+	approval   string           // supplied by AppKit only
+	Value      string           `json:"value,omitempty"`
+	Telegram   *telegram.Config `json:"telegram,omitempty"`
 }
 type proxyFrame struct {
 	telegram.Status
@@ -39,6 +41,7 @@ type proxyFrame struct {
 	Remembered bool             `json:"remembered,omitempty"`
 }
 type frame struct {
+	KickModule    bool           `json:"kickModule,omitempty"`
 	Update        updateFrame    `json:"update"`
 	Telegram      proxyFrame     `json:"telegram"`
 	NeedsApproval bool           `json:"-"`
@@ -164,7 +167,7 @@ func decode(input string) (command, error) {
 	return x, nil
 }
 func (b *bridge) status() frame {
-	f := frame{Update: updateFrame{updatePreferences: b.prefs.Updates, Current: core.Version}, LocalData: b.localSettingsExist(), NeedsApproval: !b.prefs.NetworkExplained, Theme: b.prefs.Theme, Engine: core.EngineVersion, Flowseal: core.FlowsealVersion}
+	f := frame{KickModule: kick.Available, Update: updateFrame{updatePreferences: b.prefs.Updates, Current: core.Version}, LocalData: b.localSettingsExist(), NeedsApproval: !b.prefs.NetworkExplained, Theme: b.prefs.Theme, Engine: core.EngineVersion, Flowseal: core.FlowsealVersion}
 	f.Telegram.Status = b.proxy.Status()
 	f.Telegram.Remembered = b.prefs.rememberedAccount() != ""
 	if b.restoreIssue != "" && !f.Telegram.Running() {
@@ -212,6 +215,15 @@ func (b *bridge) status() frame {
 	f.State.Current = b.prefs.Config.Plan
 	f.State.Report = b.direct
 	return f
+}
+
+// Do not let a stale plan draft or WebKit message undo the native switch.
+func (x command) validatedConfig(current core.Config) (core.Config, error) {
+	input := *x.Config
+	if !x.kickChange {
+		input.DisableKick = current.DisableKick
+	}
+	return input.Validate()
 }
 
 func (b *bridge) handle(x command) frame {
@@ -328,7 +340,7 @@ func (b *bridge) handle(x command) frame {
 		if x.Config == nil {
 			return fail(errors.New("Нет настроек."))
 		}
-		cfg, err := x.Config.Validate()
+		cfg, err := x.validatedConfig(f.State.Config)
 		if err != nil {
 			return fail(err)
 		}

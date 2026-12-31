@@ -86,6 +86,12 @@ func (c *Controller) publish() {
 	if e, ok := c.Engine.(interface{ DeliveryIssue() string }); ok && c.state.Phase == "active" {
 		c.state.DNSIssue = e.DeliveryIssue()
 	}
+	c.state.KickRoute = ""
+	if c.state.Config.KickAllowed() && c.state.Phase == "active" {
+		if e, ok := c.Engine.(interface{ KickRoute() string }); ok {
+			c.state.KickRoute = e.KickRoute()
+		}
+	}
 	c.state.YouTubeRoute = ""
 	if !c.state.Config.DisableYouTubeDNS && c.state.Phase == "active" {
 		if e, ok := c.Engine.(interface{ YouTubeRoute() string }); ok {

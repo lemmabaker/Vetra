@@ -105,3 +105,37 @@ func TestResetWithoutAdminSession(t *testing.T) {
 		t.Fatal("reset is not idempotent", err)
 	}
 }
+
+func TestKickNativeSwitchOnly(t *testing.T) {
+	dir := t.TempDir()
+	b := createBridge(dir, "")
+	if _, e := decode("{\"op\":\"configure\",\"kickChange\":true,\"config\":{}}"); e == nil {
+		t.Fatal("WebKit forged a native action")
+	}
+	cfg := core.Defaults()
+	cfg.DisableKick = true
+	x := command{Request: core.Request{Op: "configure", Config: &cfg}, kickChange: true}
+	// The panel normally binds to a session. Verify the preference store
+	// independently of any service that may be running on the test Mac.
+	p := b.prefs
+	p.Config = *x.Config
+	if e := b.save(p); e != nil {
+		t.Fatal(e)
+	}
+	saved := createBridge(dir, "").prefs.Config
+	if saved.KickAllowed() {
+		t.Fatal("opt out did not persist")
+	}
+	cfg.DisableKick = false
+	cfg.DisableHealth = true
+	x.kickChange = false
+	updated, e := x.validatedConfig(saved)
+	if e != nil || !updated.DisableHealth || !updated.DisableKick {
+		t.Fatal("stale draft restored Nym", e)
+	}
+	x.kickChange = true
+	updated, e = x.validatedConfig(saved)
+	if e != nil || !updated.KickAllowed() {
+		t.Fatal("native opt-in ignored", e)
+	}
+}

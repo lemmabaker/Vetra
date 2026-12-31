@@ -3,46 +3,33 @@ package kick
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
+
+	"vetra/internal/local"
 )
 
-// Only launch a signed, installed browser from its fixed application bundle.
-// LaunchServices might reuse a running browser and ignore the profile flags.
-func browser(parent context.Context) string {
-	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
-	defer cancel()
-	for _, app := range []struct{ name, identifier, team string }{
-		{"Yandex", "ru.yandex.desktop.yandex-browser", "477EAT77S3"},
-		{"Google Chrome", "com.google.Chrome", "EQHXZ8M8AV"},
-	} {
-		root := "/Applications/" + app.name + ".app"
-		path := filepath.Join(root, "Contents", "MacOS", app.name)
-		if real, err := filepath.EvalSymlinks(path); err != nil || real != path {
-			continue
-		}
-		requirement := `-R=anchor apple generic and identifier "` + app.identifier + `" and certificate leaf[subject.OU] = "` + app.team + `"`
-		if exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--strict", "--all-architectures", requirement, root).Run() == nil {
-			return path
-		}
-	}
-	return ""
-}
-
-// Run owns only this process and this private directory. No browser output,
-// URLs or credentials are collected, including on startup failure.
-func Run(ctx context.Context, start string, retry func(int), started func()) error {
-	if !Available {
-		return ErrRelay
-	}
-	path := browser(ctx)
-	if path == "" {
-		return ErrBrowser
+// The UI process leases an already-bound loopback listener from the active
+// session. An engine restart or a closed control connection revokes the lease.
+func Run(ctx context.Context, notify func(Status)) error {
+	if !Available || os.Geteuid() == 0 || os.Getuid() != os.Geteuid() {
+		return ErrLaunch
 	}
 	exe, e := os.Executable()
 	if e != nil || !filepath.IsAbs(exe) {
 		return ErrLaunch
 	}
-	return isolated(ctx, "/private/tmp", exe, path, start, retry, started)
+	lease, err := local.OpenKick(ctx)
+	if err != nil {
+		return ErrLease
+	}
+	defer lease.Close()
+	p := &pool{ctx: ctx, parent: "/private/tmp", notify: notify, empty: 30 * time.Second, idle: 90 * time.Second, cooldown: 15 * time.Second,
+		start: func(ctx context.Context, dir string, attempt func(int)) (*relay, error) {
+			return connect(ctx, exe, dir, attempt)
+		},
+	}
+	notify(Status{})
+	p.serve(lease.Listener)
+	return nil
 }

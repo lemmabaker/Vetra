@@ -26,6 +26,9 @@ import (
 	"vetra/internal/packet"
 )
 
+// Set only for the explicit local Kick build. The service never loads Nym.
+var kickLab string
+
 func main() {
 	// Neither the helper nor its child processes need memory dumps of
 	// packets, network configuration or user lists on disk.
@@ -139,8 +142,12 @@ func serve(uid int, panel local.Panel) error {
 	if err != nil {
 		return err
 	}
+	var kickPort *local.KickPort
+	if kickLab == "1" {
+		kickPort = &local.KickPort{}
+	}
 	controller := daemon.New(prefs, daemon.Deps{
-		Engine: &packet.Engine{UID: uid}, Route: packet.Discover, Save: daemon.SessionSave,
+		Engine: &packet.Engine{UID: uid, Kick: kickPort}, Route: packet.Discover, Save: daemon.SessionSave,
 		Changes: packet.WatchPath(ctx),
 		Probe: func(ctx context.Context, options core.ProbeOptions) (core.Report, error) {
 			var report core.Report
@@ -184,7 +191,7 @@ func serve(uid int, panel local.Panel) error {
 		}
 		return reply
 	}
-	go func() { complete <- local.Serve(ctx, l, uid, panel, handle); stop() }()
+	go func() { complete <- local.ServeWithKick(ctx, l, uid, panel, handle, kickPort); stop() }()
 	runErr := controller.Run(ctx)
 	stop()
 	serveErr := errors.Join(runErr, <-complete)

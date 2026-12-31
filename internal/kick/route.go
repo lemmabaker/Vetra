@@ -1,115 +1,186 @@
-// Package kick opens one disposable browser session through a tightly scoped
-// relay. It has no access to the privileged service, Telegram, or credentials.
+// Package kick relays opaque browser TLS for two fixed hostnames. The
+// local listener never issues a certificate or writes a TLS response.
 package kick
 
 import (
-	"encoding/base64"
+	"context"
+	"crypto/tls"
 	"errors"
-	"net/url"
-	"regexp"
+	"fmt"
+	"io"
+	"net"
 	"strconv"
-	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
+
+const current = 2 // the native module's site + API allowlist
 
 var (
-	ErrRelay    = errors.New("Не удалось подключиться к Nym. Попробуйте позже.")
-	ErrRoute    = errors.New("Не удалось проверить защищённое соединение с Kick через Nym. Браузер не запущен.")
-	ErrNoReply  = errors.New("Kick не ответил на первый запрос браузера за 35 секунд. Временное окно закрыто. Попробуйте позже.")
-	ErrLost     = errors.New("Соединение с Nym прервалось. Временное окно Kick закрыто.")
-	ErrBrowser  = errors.New("Понадобится подписанный Яндекс Браузер или Google Chrome в папке «Программы».")
-	ErrLaunch   = errors.New("Не удалось открыть отдельное окно Kick.")
-	ErrCleanup  = errors.New("Не удалось удалить временный профиль Kick.")
-	ErrChannel  = errors.New("Укажите имя канала или ссылку на канал Kick. Можно оставить поле пустым.")
-	slugPattern = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,39}$")
+	ErrRelay   = errors.New("Nym недоступна")
+	ErrRoute   = errors.New("Проверка TLS через Nym не прошла")
+	ErrNoReply = errors.New("Kick не ответил вовремя")
+	ErrLost    = errors.New("Связь с Nym прервалась")
+	ErrLaunch  = errors.New("Не удалось запустить модуль Kick")
+	ErrCleanup = errors.New("Не удалось очистить временные файлы Nym")
+	ErrLease   = errors.New("Локальный маршрут Kick недоступен")
+	errHello   = errors.New("stop after ClientHello")
 )
 
-// Never pass a pasted URL to a shell or the browser. Rebuild a canonical URL
-// with just the channel. This drops referral parameters, query and fragment.
-func StartURL(input string) (string, error) {
-	const root = "https://kick.com/"
-	raw := strings.TrimSpace(input)
-	if raw == "" {
-		return root, nil
+type Status struct {
+	Attempt int
+	Online  bool
+	Err     error
+}
+
+func allowed(host string) bool { return host == "kick.com" || host == "web.kick.com" }
+
+// Use the standard TLS parser as a bounded read-only decoder. Stop inside
+// GetConfigForClient, before any keys or certificates are selected. Preserve
+// all bytes, including over-read bytes and fragmented TLS records.
+type helloReader struct {
+	net.Conn
+	prefix []byte
+}
+
+func (r *helloReader) Read(p []byte) (int, error) {
+	remaining := 65536 - len(r.prefix)
+	if remaining <= 0 {
+		return 0, errHello
 	}
-	if len(raw) > 2048 || strings.ContainsAny(raw, "\n\r\x00\\") {
-		return "", ErrChannel
+	n, err := r.Conn.Read(p[:min(len(p), remaining)])
+	if n > 0 {
+		r.prefix = append(r.prefix, p[:n]...)
 	}
-	raw = strings.ToLower(raw)
-	if strings.HasPrefix(raw, "kick.com/") || strings.HasPrefix(raw, "www.kick.com/") {
-		raw = "https://" + raw
+	return n, err
+}
+func (*helloReader) Write([]byte) (int, error) { return 0, errHello }
+
+func readHello(ctx context.Context, c net.Conn) (string, []byte) {
+	r := &helloReader{Conn: c}
+	var host string
+	inspector := tls.Server(r, &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			if allowed(hello.ServerName) {
+				host = hello.ServerName
+			}
+			return nil, errHello
+		},
+	})
+	if c.SetReadDeadline(time.Now().Add(6*time.Second)) != nil {
+		return "", nil
 	}
-	if strings.HasPrefix(raw, "https://") {
-		u, err := url.Parse(raw)
-		if err != nil || u.User != nil || u.Opaque != "" || (u.Host != "kick.com" && u.Host != "www.kick.com") || u.EscapedPath() != u.Path {
-			return "", ErrChannel
+	_ = inspector.HandshakeContext(ctx)
+	if host == "" || ctx.Err() != nil || c.SetReadDeadline(time.Time{}) != nil {
+		return "", nil
+	}
+	return host, r.prefix
+}
+
+const established = "HTTP/1.1 200 Connection Established\r\n\r\n"
+
+// The native helper independently validates both CONNECT and ClientHello.
+// Never send a request body to a proxy which did not acknowledge the tunnel.
+func link(ctx context.Context, port int, host string) (net.Conn, error) {
+	if !allowed(host) || port <= 1024 || port > 65535 {
+		return nil, ErrRelay
+	}
+	dialer := net.Dialer{Timeout: 2 * time.Second}
+	c, err := dialer.DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return nil, ErrRelay
+	}
+	interrupt := context.AfterFunc(ctx, func() { _ = c.Close() })
+	defer interrupt()
+	var ack [len(established)]byte
+	if c.SetDeadline(time.Now().Add(3*time.Second)) == nil {
+		if _, err = fmt.Fprintf(c, "CONNECT %s:443 HTTP/1.1\r\nHost: %s:443\r\n\r\n", host, host); err == nil {
+			if _, err = io.ReadFull(c, ack[:]); err == nil && string(ack[:]) == established && c.SetDeadline(time.Time{}) == nil && ctx.Err() == nil {
+				return c, nil
+			}
 		}
-		raw = strings.TrimSuffix(strings.TrimPrefix(u.Path, "/"), "/")
 	}
-	if !slugPattern.MatchString(raw) {
-		return "", ErrChannel
-	}
-	switch raw {
-	case "auth", "login", "signup", "register", "logout", "settings", "account", "payments", "subscriptions", "dashboard", "oauth", "redirect", "api", "connect", "download", "user", "verify":
-		return "", ErrChannel
-	}
-	return root + raw, nil
+	_ = c.Close()
+	return nil, ErrRelay
 }
 
-type scope uint8
-
-const (
-	apiOnly    scope = 1
-	siteAndAPI scope = 2
-	// This single value controls the disclosure, native allowlist and browser.
-	current scope = siteAndAPI
-)
-
-func Domains() string {
-	if current == siteAndAPI {
-		return "kick.com и web.kick.com"
-	}
-	return "web.kick.com"
+type streamReader struct {
+	c     net.Conn
+	group *generation
 }
 
-// Do not contact a directory or a gateway for a raw, unreviewed browser
-// argument. Only the canonical result of StartURL may reach the launcher.
-func validStart(start string) bool {
-	if start == "https://kick.com/" {
-		return true
+func (s streamReader) Read(b []byte) (int, error) {
+	n, err := s.c.Read(b)
+	if n > 0 {
+		s.group.touch()
 	}
-	safe, err := StartURL(start)
-	return err == nil && safe == start
+	return n, err
 }
 
-func args(port int, dir, start string, route scope) []string {
-	if port <= 1024 || port > 65535 || dir == "" || strings.ContainsRune(dir, 0) || !validStart(start) {
-		return nil
+// A browser can abandon its first connection while Nym is starting. Don't
+// forward a stale ClientHello or spend the prepared stream on a closed tab.
+// MSG_PEEK leaves any subsequent TLS bytes untouched for the actual tunnel.
+func clientPresent(c *net.TCPConn) bool {
+	raw, err := c.SyscallConn()
+	if err != nil {
+		return false
 	}
-	names := []string{"web.kick.com"}
-	if route == siteAndAPI {
-		names = append(names, "kick.com")
-	} else if route != apiOnly {
-		return nil
+	ok := false
+	err = raw.Control(func(fd uintptr) {
+		var one [1]byte
+		n, _, e := unix.Recvfrom(int(fd), one[:], unix.MSG_DONTWAIT|unix.MSG_PEEK)
+		ok = n > 0 || e == unix.EAGAIN || e == unix.EWOULDBLOCK || e == unix.EINTR
+	})
+	return err == nil && ok
+}
+
+func (p *pool) forward(browser *net.TCPConn) {
+	defer browser.Close()
+	stop := context.AfterFunc(p.ctx, func() { _ = browser.Close() })
+	defer stop()
+	peer, ok := browser.RemoteAddr().(*net.TCPAddr)
+	if !ok || !peer.IP.IsLoopback() {
+		return
 	}
-	var match, rules []string
-	for _, domain := range names {
-		match = append(match, "host===\""+domain+"\"")
-		rules = append(rules, "MAP "+domain+" ~NOTFOUND", "MAP "+domain+". ~NOTFOUND")
+	host, prefix := readHello(p.ctx, browser)
+	if host == "" {
+		return
 	}
-	rules = append(rules, "MAP blocked.invalid ~NOTFOUND")
-	pac := "function FindProxyForURL(url,host){\n" +
-		" host=host.toLowerCase().replace(/\\.$/,\"\");\n" +
-		" if (" + strings.Join(match, " || ") + ") {\n" +
-		"  if (/^(https|wss):\\/\\/[^\\/:]+(:443)?(\\/|$)/i.test(url)) return \"PROXY 127.0.0.1:" + strconv.Itoa(port) + "\";\n" +
-		"  return \"PROXY blocked.invalid:443\";\n" +
-		" }\n return \"DIRECT\";\n}"
-	return []string{
-		"--user-data-dir=" + dir,
-		"--no-first-run", "--no-default-browser-check", "--incognito",
-		"--disable-sync", "--disable-extensions", "--disable-background-networking",
-		"--disable-background-mode", "--disable-quic", "--disable-features=MediaRouter",
-		"--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64," + base64.StdEncoding.EncodeToString([]byte(pac)),
-		"--host-resolver-rules=" + strings.Join(rules, ","),
-		start,
+	g := p.acquire()
+	if g == nil {
+		return
 	}
+	defer g.release()
+	if !clientPresent(browser) {
+		return
+	}
+	upstream, err := link(g.ctx, g.port, host)
+	if err != nil {
+		return
+	}
+	defer upstream.Close()
+	closeBoth := func() {
+		_ = browser.Close()
+		_ = upstream.Close()
+	}
+	stopRelay := context.AfterFunc(g.ctx, closeBoth)
+	defer stopRelay()
+	if g.ctx.Err() != nil {
+		return
+	}
+	if n, err := upstream.Write(prefix); err != nil || n != len(prefix) {
+		return
+	}
+	g.touch()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = io.Copy(upstream, streamReader{browser, g})
+		closeBoth()
+	}()
+	_, _ = io.Copy(browser, streamReader{upstream, g})
+	closeBoth()
+	<-done
 }

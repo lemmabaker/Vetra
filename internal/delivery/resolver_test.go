@@ -276,3 +276,73 @@ func TestLoopbackUDPAndTCP(t *testing.T) {
 		t.Fatal("unbounded TCP frame")
 	}
 }
+
+func TestKickScopedAnswers(t *testing.T) {
+	h := handler{opts: For(core.Defaults())}
+	if h.opts.Kick {
+		t.Fatal("route enabled before binding")
+	}
+	h.opts.Kick = true
+	queries, updates := 0, 0
+	h.regular = func(_ context.Context, q dns.Question) (dns.Message, error) {
+		queries++
+		if q.Type != dns.TypeA {
+			return response(q), nil
+		}
+		return response(q, addr(q, "52.85.154.15", 99)), nil
+	}
+	h.route = func(ips []netip.Addr, mode string) error {
+		updates++
+		for _, ip := range ips {
+			if ip.IsLoopback() {
+				t.Fatal("loopback in direct table")
+			}
+		}
+		return nil
+	}
+	for _, name := range []string{"kick.com", "web.kick.com", "WeB.KiCk.COM"} {
+		for _, tcp := range []bool{false, true} {
+			a := queryScoped(t, &h, name, dns.TypeA, tcp)
+			if a.RCode != dns.RCodeSuccess || len(a.Answers) != 1 || a.Answers[0].Header.TTL != 3 || a.Answers[0].Body.(*dns.AResource).A != [4]byte{127, 0, 0, 1} {
+				t.Fatal("wrong listener", a)
+			}
+			for _, typ := range []dns.Type{dns.TypeAAAA, dns.TypeHTTPS, dns.TypeSVCB} {
+				r := queryScoped(t, &h, name, typ, tcp)
+				if r.RCode != dns.RCodeSuccess || len(r.Answers)+len(r.Additionals) != 0 {
+					t.Fatal("alternative endpoint", r)
+				}
+			}
+		}
+	}
+	if queries != 0 || updates != 0 {
+		t.Fatal("local query leaked to upstream")
+	}
+	for _, name := range []string{"websockets.kick.com", "notweb.kick.com", "a.web.kick.com", "www.kick.com", "assets.kick.com", "video.live-video.net", "usher.ttvnw.net"} {
+		r := queryScoped(t, &h, name, dns.TypeA, false)
+		if len(r.Answers) != 1 || r.Answers[0].Body.(*dns.AResource).A != [4]byte{52, 85, 154, 15} {
+			t.Fatal("scope grew", name)
+		}
+	}
+	before := queries
+	queryScoped(t, &h, "kick.com", dns.TypeTXT, false)
+	if queries != before+1 {
+		t.Fatal("metadata handled by the relay")
+	}
+	for _, rule := range []string{"include", "exclude", "inactive"} {
+		h.opts = For(core.Defaults())
+		h.opts.Kick = true
+		switch rule {
+		case "include":
+			h.opts.Include = []string{"web.kick.com"}
+		case "exclude":
+			h.opts.Exclude = []string{"web.kick.com"}
+		case "inactive":
+			h.opts.Kick = false
+		}
+		before = queries
+		r := queryScoped(t, &h, "web.kick.com", dns.TypeA, false)
+		if queries != before+1 || len(r.Answers) != 1 || r.Answers[0].Body.(*dns.AResource).A[0] == 127 {
+			t.Fatal("ignored", rule)
+		}
+	}
+}

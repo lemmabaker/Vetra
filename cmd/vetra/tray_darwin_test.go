@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"vetra/internal/core"
+	"vetra/internal/kick"
 	"vetra/internal/local"
 	"vetra/internal/telegram"
 )
@@ -169,28 +170,61 @@ func exerciseNativeTray() {
 		noPanel()
 		fmt.Println("native", name, "->", title(d.tray.header))
 	}
-	assertMenu(enabled(d.tray.kickStart) && !visible(d.tray.kickStop), "cold Kick controls")
-	ka := kickPrompt()
-	assertMenu(nativeBool(send(ka, "accessoryView"), "isMemberOfClass:", class("NSTextField")) && read(send(send(ka, "accessoryView"), "stringValue")) == "" && send(send(ka, "buttons"), "count") == 3, "Kick consent must not request credentials")
-	assertMenu(title(send(send(ka, "buttons"), "objectAtIndex:", 0)) == "Отмена", "Kick opt-in must be explicit")
+	assertMenu(enabled(d.tray.kickToggle) && send(d.tray.kickToggle, "state") == 1 && title(d.tray.kickInfo) == "Ждёт включения обхода", "default Kick background switch")
+	ka := kickDetails()
+	assertMenu(send(ka, "accessoryView") == 0 && send(send(ka, "buttons"), "count") == 2 && strings.Contains(read(send(ka, "informativeText")), "web.kick.com"), "Kick information must not request input")
 	send(ka, "release")
+	without := f
+	without.State.Config.DisableKick = true
+	click(d.tray.kickToggle, "configure", without)
+	assertMenu(send(d.tray.kickToggle, "state") == 0 && title(d.tray.kickInfo) == "Маршрут через Nym выключен", "Kick opt-out")
+	click(d.tray.kickToggle, "configure", f)
+	armed := f
+	armed.State.Enabled, armed.State.Phase, armed.State.KickRoute = true, "active", "armed"
+	set(armed)
+	assertMenu(kickActive(armed) && !kickActive(f), "lease gating")
+	// Verify the actual asynchronous panel lifecycle with an offline
+	// callback in place of the real service. No network or browser access.
+	started := make(chan struct{}, 2)
+	stopped := make(chan struct{}, 2)
+	startRoute := func(ctx context.Context, notify func(kick.Status)) error {
+		started <- struct{}{}
+		notify(kick.Status{})
+		<-ctx.Done()
+		stopped <- struct{}{}
+		return nil
+	}
+	d.manageKick(startRoute)
+	wait(func() bool { return len(started) == 1 && d.kick != nil && !d.kick.attaching })
+	first := d.kick
+	for range 10 {
+		d.manageKick(startRoute)
+	}
+	assertMenu(d.kick == first && len(started) == 1, "poll restarted active listener")
+	set(f)
+	d.manageKick(startRoute)
+	wait(func() bool { return len(stopped) == 1 && d.kick == nil })
+	assertMenu(len(started) == 1, "automatic restart while off")
+	set(armed)
 	kc, stop := context.WithCancel(context.Background())
 	d.kick = &kickSession{cancel: stop}
 	d.kickMenu()
-	assertMenu(!visible(d.tray.kickStart) && enabled(d.tray.kickStop), "running Kick session")
-	assertMenu(title(d.tray.kickStop) == "Отменить подключение", "cancel during setup")
-	d.kick.attempt = 5
+	assertMenu(title(d.tray.kickInfo) == "Готово · откройте Kick в браузере", "Kick ready without launching a browser")
+	d.kick.status = kick.Status{Attempt: 5}
 	d.kickMenu()
-	assertMenu(title(d.tray.kickInfo) == "Подключаюсь к Nym · попытка 5…" && enabled(d.tray.kickStop), "retry progress")
-	d.kick.running = true
+	assertMenu(title(d.tray.kickInfo) == "Подключаюсь к Nym · попытка 5…", "Kick retry progress")
+	d.kick.status = kick.Status{Online: true}
 	d.kickMenu()
-	assertMenu(title(d.tray.kickStop) == "Закрыть окно Kick", "close only active browser")
+	assertMenu(title(d.tray.kickInfo) == "Подключено через Nym", "Kick connected")
+	armed.State.KickRoute = "busy"
+	set(armed)
+	assertMenu(!kickActive(armed) && strings.Contains(title(d.tray.kickInfo), "443"), "Kick endpoint conflict")
 	d.closeKick(false)
-	assertMenu(kc.Err() != nil && !enabled(d.tray.kickStop), "Kick cancellation")
+	assertMenu(kc.Err() != nil, "lease cancellation")
 	d.kick = nil
-	d.kickMenu()
+	set(f)
 	noPanel()
-	fmt.Println("OK private Kick session, native prompt and cancellation")
+	fmt.Println("OK one-click Kick, no input, no window, opt-out and cancellation")
 	assertMenu(enabled(d.tray.tgSettings) && !visible(d.tray.tgStart) && !visible(d.tray.tgStop), "cold proxy controls")
 	server := dummyServer()
 	idle := f

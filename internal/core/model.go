@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	Version         = "1.11.1"
+	Version         = "1.11.2"
 	EngineVersion   = "1.0.9"
 	FlowsealVersion = "2.0.0"
 	BundleID        = "org.vetra.community"
@@ -63,6 +63,7 @@ type Config struct {
 	Voice bool `json:"voice"`
 	// Negative fields preserve the new defaults in preferences written before 1.3.
 	SystemDNSOnly      bool     `json:"systemDNSOnly"`
+	DisableKick        bool     `json:"disableKick,omitempty"`
 	DisableDirect      bool     `json:"disableDirect"`
 	DisableYouTubeDNS  bool     `json:"disableYouTubeDNS"`
 	DisablePreviewDNS  bool     `json:"disablePreviewDNS"`
@@ -75,12 +76,26 @@ type Config struct {
 	Watch              []string `json:"watch"`
 }
 
+// This preference is effective only in a local build with the optional
+// Kick module. User lists and system-only DNS always take precedence.
+func (c Config) KickAllowed() bool {
+	if c.DisableKick || c.SystemDNSOnly || c.DisableDirect {
+		return false
+	}
+	for _, site := range []string{"kick.com", "web.kick.com"} {
+		if Matches(site, c.Include) || Matches(site, c.Exclude) {
+			return false
+		}
+	}
+	return true
+}
+
 func Defaults() Config {
 	return Config{Auto: true, Plan: Plan{Main: "general"}, Voice: true, Include: []string{}, Exclude: []string{}, Watch: []string{}}
 }
 func (c Config) Equal(other Config) bool {
 	return c.Auto == other.Auto && c.Plan == other.Plan && c.IPSet == other.IPSet && c.Voice == other.Voice &&
-		c.SystemDNSOnly == other.SystemDNSOnly && c.DisableDirect == other.DisableDirect && c.DisableYouTubeDNS == other.DisableYouTubeDNS && c.DisablePreviewDNS == other.DisablePreviewDNS && c.TwitchHD == other.TwitchHD && c.Twitch2K == other.Twitch2K && c.ExternalPreviewDNS == other.ExternalPreviewDNS && c.DisableHealth == other.DisableHealth &&
+		c.SystemDNSOnly == other.SystemDNSOnly && c.DisableKick == other.DisableKick && c.DisableDirect == other.DisableDirect && c.DisableYouTubeDNS == other.DisableYouTubeDNS && c.DisablePreviewDNS == other.DisablePreviewDNS && c.TwitchHD == other.TwitchHD && c.Twitch2K == other.Twitch2K && c.ExternalPreviewDNS == other.ExternalPreviewDNS && c.DisableHealth == other.DisableHealth &&
 		slices.Equal(c.Include, other.Include) && slices.Equal(c.Exclude, other.Exclude) && slices.Equal(c.Watch, other.Watch)
 }
 
@@ -167,6 +182,7 @@ func (c Config) Validate() (Config, error) {
 		// Opting out also withdraws consent. Re-enabling local DNS alone
 		// must not restore previous third-party routes.
 		c.TwitchHD, c.Twitch2K, c.ExternalPreviewDNS = false, false, false
+		c.DisableKick = true
 	}
 	if c.DisablePreviewDNS {
 		c.ExternalPreviewDNS = false
@@ -223,6 +239,7 @@ type State struct {
 	Network        string  `json:"network"`
 	Reason         string  `json:"reason,omitempty"`
 	Report         Report  `json:"report"`
+	KickRoute      string  `json:"kickRoute,omitempty"`
 	TwitchRoute    string  `json:"twitchRoute,omitempty"`
 	DNSIssue       string  `json:"dnsIssue,omitempty"`
 	YouTubeRoute   string  `json:"youtubeRoute,omitempty"`

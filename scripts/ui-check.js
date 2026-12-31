@@ -117,6 +117,32 @@ async page => {
  await show('#planOpen');
  verify(await at('applyPlan').isDisabled()&&!await at('manual').isVisible(),'No dirty automatic profile');
  verify((await at('twitchHD').getAttribute('aria-checked'))==='false','HD is opt-in');
+ const kickFrame=async (module,disabled,route='')=>page.evaluate(([module,disabled,route])=>{
+   const f=clone(frame);f.kickModule=module;f.state.kickRoute=route;
+   if(disabled)f.state.config.disableKick=true;else delete f.state.config.disableKick;
+   window.vetraRender(f)
+ },[module,disabled,route]);
+ const directLabel=async()=>at('disableDirect').getAttribute('aria-label');
+ verify(!(await at('directNote').innerText()).includes('Nym'),'No optional module in standard build');
+ await kickFrame(true,false,'armed');
+ verify((await at('directNote').innerText()).includes('Nym')&&await directLabel()==='Roblox, Twitch и видео Kick напрямую','Separate Kick site and content routes');
+ await at('disableDirect').scrollIntoViewIfNeeded();
+ await photo('Kick-Background');
+ await viewport(635,532);
+ await at('disableDirect').focus();await tick();
+ verify(await page.evaluate(()=>{
+   const note=$('directNote'),button=$('disableDirect'),label=$('directTitle');
+   const b=button.getBoundingClientRect(),r=note.getBoundingClientRect();
+   return document.activeElement===button&&note.scrollWidth<=note.clientWidth+1&&label.scrollWidth<=label.clientWidth+1&&r.right<b.left&&b.right<=innerWidth
+ }),'Kick control fits a narrow window and remains keyboard accessible');
+ await photo('Kick-Compact');
+ await viewport(820,604);
+ await kickFrame(true,false,'busy');
+ verify((await at('directNote').innerText()).includes('443'),'Kick listener conflict explained');
+ await kickFrame(true,true);
+ verify(await at('applyPlan').isDisabled()&&!(await at('directNote').innerText()).includes('Nym'),'Menu opt-out creates no stale panel edits');
+ await kickFrame(false,false);
+ verify(await directLabel()==='Roblox, Twitch и Kick напрямую','Original direct label restored');
  verify(await at('twitch2K').isDisabled()&&await at('twitch2K').getAttribute('aria-checked')==='false','2K requires its own separate opt-in and HD');
  await at('twitchHD').focus();await page.keyboard.press('Space');
  verify((await at('dialogText').innerText()).includes('usher.ttvnw.net')&&(await at('dialogText').innerText()).includes('IP'),'Exact scope and privacy disclosure');

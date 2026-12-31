@@ -6,10 +6,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -79,8 +77,7 @@ func (r *relay) close() {
 }
 
 // Keep environment credentials, inherited proxies and debug output paths out
-// of both processes. Only the relay uses a disposable home. Changing HOME
-// for a signed macOS browser breaks its lookup of the login keychain.
+// of the unprivileged relay. The application never launches a browser.
 func privateEnv(home, temp string) []string {
 	return []string{"HOME=" + home, "TMPDIR=" + temp, "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C"}
 }
@@ -172,86 +169,103 @@ func withProfile(parent string, run func(string) error) error {
 	return ErrCleanup
 }
 
-func isolated(ctx context.Context, root, exe, app, start string, retry func(int), started func()) error {
-	if !validStart(start) {
-		return ErrChannel
-	}
-	userHome, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(userHome) {
-		return ErrLaunch
-	}
-	return withProfile(root, func(dir string) error {
-		home := filepath.Join(dir, "relay")
-		profile := filepath.Join(dir, "browser")
-		temp := filepath.Join(dir, "temp")
-		if os.Mkdir(home, 0700) != nil || os.Mkdir(profile, 0700) != nil || os.Mkdir(temp, 0700) != nil {
-			return ErrLaunch
+// Only a live, validated ClientHello can reach setup. A browser can time
+// out after about 30s. Leave room for its end-to-end TLS handshake.
+const setupBudget = 24 * time.Second
+
+type trial func(context.Context, string, string, time.Duration) (*relay, error)
+type candidate struct {
+	id    int
+	child *relay
+	err   error
+}
+
+func connect(ctx context.Context, exe, home string, retry func(int)) (*relay, error) {
+	return choose(ctx, exe, home, retry, startRelay, 5*time.Second, setupBudget)
+}
+
+// Start one candidate and give it a head start. If setup is slow, allow one
+// more isolated candidate. Only the chosen child can ever see browser bytes.
+// Replacing an unreachable entry never replays requests or web responses.
+func choose(ctx context.Context, exe, home string, retry func(int), start trial, headStart, budget time.Duration) (*relay, error) {
+	deadline := time.Now().Add(budget)
+	stagger := time.NewTimer(headStart)
+	expiry := time.NewTimer(budget)
+	defer stagger.Stop()
+	defer expiry.Stop()
+	results := make(chan candidate, 2)
+	pending := make(map[int]context.CancelFunc)
+	defer func() {
+		for _, cancel := range pending {
+			cancel()
 		}
-		var r *relay
-		var err error
-		var reachedRoute bool
-		// Only retry setup. If Kick denies a request, never retry with another exit.
-		deadline := time.Now().Add(55 * time.Second)
-		// At most three normal attempts. Replace at most two timed-out
-		// gateway handshakes within the original time budget. These do
-		// not result in any additional probes to the two target hosts.
-		limit := 3
-		for attempt := 1; attempt <= limit && ctx.Err() == nil; attempt++ {
-			remaining := time.Until(deadline)
-			if remaining < 10*time.Second {
+		for range len(pending) {
+			if other := <-results; other.child != nil {
+				other.child.close()
+			}
+		}
+	}()
+	reachedRoute := false
+	limit, width, tried := 3, 1, 0
+	for ctx.Err() == nil {
+		for len(pending) < width && tried < limit && ctx.Err() == nil {
+			left := time.Until(deadline)
+			if left < min(5*time.Second, budget/4) {
 				break
 			}
-			if attempt > 1 && retry != nil {
-				retry(attempt)
+			tried++
+			if tried > 1 && retry != nil {
+				retry(tried)
 			}
-			r, err = startRelay(ctx, exe, home, min(remaining, 31*time.Second))
-			if err == nil {
-				break
+			id := tried
+			dir, err := os.MkdirTemp(home, "entry-")
+			if err != nil {
+				return nil, ErrLaunch
 			}
-			if err == errEntryTimeout && limit < 5 {
+			life, cancel := context.WithCancel(ctx)
+			pending[id] = cancel
+			go func() {
+				r, e := start(life, exe, dir, left)
+				results <- candidate{id, r, e}
+			}()
+		}
+		if len(pending) == 0 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ErrRelay
+		case <-expiry.C:
+			if reachedRoute {
+				return nil, ErrRoute
+			}
+			return nil, ErrRelay
+		case <-stagger.C:
+			width = 2
+		case result := <-results:
+			cancel := pending[result.id]
+			delete(pending, result.id)
+			if r := result.child; r != nil {
+				if ctx.Err() != nil || time.Until(deadline) <= 0 {
+					cancel()
+					r.close()
+					return nil, ErrRelay
+				}
+				// Keep the selected context alive until the session actually
+				// ends. Drain and reap all losing children before returning.
+				closeChild := r.cancel
+				r.cancel = func() { cancel(); closeChild() }
+				return r, nil
+			}
+			cancel()
+			if result.err == errEntryTimeout && limit < 5 {
 				limit++
 			}
-			reachedRoute = reachedRoute || err == ErrRoute
+			reachedRoute = reachedRoute || result.err == ErrRoute
 		}
-		if r == nil {
-			if reachedRoute {
-				return ErrRoute
-			}
-			return ErrRelay
-		}
-		defer r.close()
-		flags := args(r.port, profile, start, current)
-		if flags == nil {
-			return ErrLaunch
-		}
-		life, cancel := context.WithCancel(ctx)
-		defer cancel()
-		cmd := exec.CommandContext(life, app, flags...)
-		cmd.Env = privateEnv(userHome, temp)
-		cmd.Dir = temp
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-		cmd.WaitDelay = 2 * time.Second
-		if cmd.Start() != nil {
-			return ErrLaunch
-		}
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait() }()
-		started()
-		select {
-		case e := <-done:
-			if e != nil && ctx.Err() == nil {
-				return ErrLaunch
-			}
-		case <-r.done:
-			cancel()
-			<-done
-			if ctx.Err() == nil {
-				if r.exit == 4 {
-					return ErrNoReply
-				}
-				return ErrLost
-			}
-		}
-		return nil
-	})
+	}
+	if reachedRoute {
+		return nil, ErrRoute
+	}
+	return nil, ErrRelay
 }

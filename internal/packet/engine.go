@@ -19,6 +19,7 @@ import (
 
 	"vetra/internal/core"
 	"vetra/internal/delivery"
+	"vetra/internal/local"
 )
 
 const (
@@ -48,6 +49,7 @@ func EngineConflict() bool {
 }
 
 type Engine struct {
+	Kick      *local.KickPort
 	UID       int
 	child     *exec.Cmd
 	done      chan struct{}
@@ -334,7 +336,11 @@ wait:
 	if err != nil {
 		return err
 	}
-	e.direct = startDelivery(ctx, e.UID, n, delivery.For(c), observed, selector)
+	var kick *local.KickPort
+	if c.KickAllowed() {
+		kick = e.Kick
+	}
+	e.direct = startDelivery(ctx, e.UID, n, delivery.For(c), observed, selector, kick)
 	selector = nil // ownership transferred to the resolver supervisor
 	return ctx.Err()
 }

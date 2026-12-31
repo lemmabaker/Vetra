@@ -54,7 +54,7 @@ func (d *desktop) makeMenu() {
 // The status menu is owned by AppKit and works even before a window or
 // web view has been created. Keep item identities stable during tracking.
 type statusMenu struct {
-	kickStart, kickInfo, kickStop                                                     id
+	kickToggle, kickInfo                                                              id
 	updates                                                                           id
 	updateActions                                                                     map[int]id
 	tg, tgStart, tgStop, tgOpen, tgDetails, tgSettings                                id
@@ -190,9 +190,9 @@ func (d *desktop) makeTray() {
 		k := item(m, "Kick", "", "", 0, 0)
 		send(k, "setImage:", trayIcon("play.rectangle.on.rectangle", ""))
 		km := traySubmenu(k, "Kick")
-		t.kickInfo = addHeader(km, "Через Nym · "+kick.Domains())
-		t.kickStart = add(km, "Открыть в отдельном окне…", "play.rectangle", "", trayKickOpen)
-		t.kickStop = add(km, "Закрыть окно Kick", "stop", "", trayKickStop)
+		t.kickInfo = addHeader(km, "Ждёт включения обхода")
+		t.kickToggle = add(km, "Включать с обходом", "", "", trayKickToggle)
+		add(km, "Как работает Kick…", "info.circle", "", trayKickInfo)
 		d.kickMenu()
 	}
 	t.hd = item(m, "Twitch HD", "", "", 0, 0)
@@ -362,10 +362,10 @@ func (d *desktop) menuClick(tag int) {
 		return
 	}
 	switch tag {
-	case trayKickOpen:
-		d.openKick()
-	case trayKickStop:
-		d.closeKick(false)
+	case trayKickToggle:
+		d.toggleKick()
+	case trayKickInfo:
+		d.explainKick()
 	case trayUpdates:
 		d.updateAction("update-check", "", true)
 	case trayDownload:

@@ -9,6 +9,7 @@ import (
 
 	"vetra/internal/core"
 	"vetra/internal/delivery"
+	"vetra/internal/local"
 )
 
 func TestVideoEndpointStatusExpiresWithoutAnyNames(t *testing.T) {
@@ -120,5 +121,30 @@ func TestOnlyValidatedUnprivilegedEdgeNotices(t *testing.T) {
 	w.Write([]byte("\n" + strings.Repeat("VETRA4 151.101.2.214\n", 160)))
 	if len(output) != 128 || len(edgeBatch(<-output, output)) != 2 || len(output) != 64 {
 		t.Fatal("batch or queue was not bounded")
+	}
+}
+
+func TestKickReservationAlwaysScopedToActiveDelivery(t *testing.T) {
+	e := &Engine{}
+	if e.KickRoute() != "" {
+		t.Fatal("public build offered a route")
+	}
+	d := &deliverySession{}
+	e.direct = d
+	d.active.Store(true)
+	if e.KickRoute() != "" {
+		t.Fatal("module missing")
+	}
+	e.Kick = &local.KickPort{}
+	if e.KickRoute() != "busy" {
+		t.Fatal("reservation failure hidden")
+	}
+	d.kick.Store(true)
+	if e.KickRoute() != "armed" {
+		t.Fatal("active listener missing")
+	}
+	d.active.Store(false)
+	if e.KickRoute() != "" {
+		t.Fatal("stale DNS registration")
 	}
 }

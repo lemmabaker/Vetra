@@ -21,6 +21,7 @@ import (
 
 	"vetra/internal/core"
 	"vetra/internal/delivery"
+	"vetra/internal/local"
 )
 
 const scopeKey = "State:/Network/Service/org.vetra.community.delivery/DNS"
@@ -136,7 +137,18 @@ func openPair() (*os.File, *os.File, int, error) {
 	return nil, nil, 0, errors.New("no loopback port")
 }
 
+func (e *Engine) KickRoute() string {
+	if e.Kick == nil || e.direct == nil || !e.direct.active.Load() {
+		return ""
+	}
+	if e.direct.kick.Load() {
+		return "armed"
+	}
+	return "busy"
+}
+
 type deliverySession struct {
+	kick     atomic.Bool
 	cancel   context.CancelFunc
 	done     chan struct{}
 	active   atomic.Bool
@@ -214,7 +226,7 @@ func (e *Engine) DeliveryIssue() string {
 	return ""
 }
 
-func startDelivery(parent context.Context, uid int, n Network, o delivery.Options, observed <-chan netip.Addr, selector *os.File) *deliverySession {
+func startDelivery(parent context.Context, uid int, n Network, o delivery.Options, observed <-chan netip.Addr, selector *os.File, kick *local.KickPort) *deliverySession {
 	if len(o.Domains()) == 0 {
 		if selector != nil {
 			selector.Close()
@@ -228,7 +240,7 @@ func startDelivery(parent context.Context, uid int, n Network, o delivery.Option
 		defer close(d.done)
 		defer d.active.Store(false)
 		defer cancel()
-		d.supervise(ctx, ready, uid, n, o, observed, selector)
+		d.supervise(ctx, ready, uid, n, o, observed, selector, kick)
 	}()
 	select {
 	case <-ready:
@@ -239,7 +251,7 @@ func startDelivery(parent context.Context, uid int, n Network, o delivery.Option
 	return d
 }
 
-func (d *deliverySession) supervise(ctx context.Context, ready chan struct{}, uid int, n Network, o delivery.Options, observed <-chan netip.Addr, selector *os.File) {
+func (d *deliverySession) supervise(ctx context.Context, ready chan struct{}, uid int, n Network, o delivery.Options, observed <-chan netip.Addr, selector *os.File, kick *local.KickPort) {
 	defer func() {
 		if selector != nil {
 			selector.Close()
@@ -263,6 +275,15 @@ func (d *deliverySession) supervise(ctx context.Context, ready chan struct{}, ui
 	input, err := scopeScript(port, o)
 	if err != nil {
 		return
+	}
+	// Reserve the endpoint before publishing its DNS answer. On conflicts
+	// retain the existing DNS route for Kick and all other services.
+	if kick != nil && o.Direct {
+		if release, err := kick.Reserve(); err == nil {
+			defer release()
+			o.Kick = true
+			d.kick.Store(true)
+		}
 	}
 	child := exec.CommandContext(ctx, exe, "delivery")
 	child.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/var/empty", "LANG=C"}

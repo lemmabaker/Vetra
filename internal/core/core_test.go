@@ -293,3 +293,34 @@ func TestDirectProfileScopeAndOptOut(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundKickPreference(t *testing.T) {
+	c := Defaults()
+	if !c.KickAllowed() {
+		t.Fatal("default preference")
+	}
+	c.DisableKick = true
+	if c.KickAllowed() || c.Equal(Defaults()) {
+		t.Fatal("explicit opt-out")
+	}
+	c = Defaults()
+	c.SystemDNSOnly = true
+	valid, err := c.Validate()
+	if err != nil || !valid.DisableKick || valid.KickAllowed() {
+		t.Fatal("system-only DNS must revoke external routing")
+	}
+	valid.SystemDNSOnly = false
+	if valid.KickAllowed() {
+		t.Fatal("implicitly restored")
+	}
+	for _, rule := range []Config{{DisableDirect: true}, {Include: []string{"kick.com"}}, {Exclude: []string{"web.kick.com"}}, {Include: []string{"web.kick.com"}}, {Exclude: []string{"kick.com"}}} {
+		if rule.KickAllowed() {
+			t.Fatal("ignored domain policy")
+		}
+	}
+	c = Defaults()
+	c.Exclude = []string{"assets.kick.com"}
+	if !c.KickAllowed() {
+		t.Fatal("unrelated names")
+	}
+}
