@@ -2,9 +2,7 @@ package kick
 
 import (
 	"context"
-
 	"os"
-
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -13,26 +11,18 @@ import (
 )
 
 func TestReadySignal(t *testing.T) {
-	for input, want := range map[string]int{
-		"ready 1025\n": 1025, "ready 65535\n": 65535, "ready 00123\n": 0, "ready 123456\n": 0, "ready 80\n": 0, "ready +1234\n": 0,
-		"ready 1234\nready 55000\n": 1234, "ready 0\n": 0, "debug\nready 11111\n": 0, "\n": 0, "ready 65536\n": 0, strings.Repeat("x", 500): 0,
+	for input, want := range map[string]bool{
+		"ready\n": true, "ready\nignored\n": true, "ready 1025\n": false, "ready\r\n": false,
+		"READY\n": false, "debug\nready\n": false, "\n": false, strings.Repeat("x", 500): false,
 	} {
-		s := &readySignal{reply: make(chan int, 1)}
+		s := &readySignal{reply: make(chan bool, 1)}
 		for i := range input {
 			if n, e := s.Write([]byte(input[i : i+1])); n != 1 || e != nil {
 				t.Fatal("writer")
 			}
 		}
-		select {
-		case n := <-s.reply:
-			if n != want {
-				t.Fatalf("port %d want %d", n, want)
-			}
-		default:
-			t.Fatal("missing status")
-		}
-		if len(s.buf) > 11 {
-			t.Fatal("held child output")
+		if len(s.reply) != 1 || <-s.reply != want || s.n > len(readyLine) {
+			t.Error("wrong child status", len(input))
 		}
 	}
 }
@@ -47,7 +37,7 @@ func fixture(t *testing.T, body string) string {
 }
 
 const waitForInput = "dd bs=1 count=1 of=/dev/null 2>/dev/null || exit 9\n"
-const waiting = waitForInput + "echo 'ready 56000'\nexec cat >/dev/null\n"
+const waiting = waitForInput + "echo ready\nexec cat >/dev/null\n"
 
 func TestRelayLifetime(t *testing.T) {
 	t.Setenv("SESSION_SHOULD_NOT_ESCAPE", "private")
@@ -55,7 +45,7 @@ func TestRelayLifetime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	r, e := startRelay(ctx, exe, t.TempDir(), time.Second)
-	if e != nil || r.port != 56000 {
+	if e != nil || r.peer.pid < 2 || filepath.Base(r.peer.socket) != "relay.sock" {
 		t.Fatal(e)
 	}
 	r.close()
@@ -87,10 +77,10 @@ func TestSetupAttempts(t *testing.T) {
 		{"all entries stalled", "exit 5", ErrRelay, 5, 0},
 		{"one stalled then TLS", "if test \"$n\" -eq 1; then exit 5; fi\nexit 3", ErrRoute, 4, 0},
 		{"only TLS", "exit 3", ErrRoute, 3, 0},
-		{"fifth ready", "if test \"$n\" -lt 5; then exit 5; fi\necho ready 53813\nexec cat >/dev/null", nil, 5, 1},
+		{"fifth ready", "if test \"$n\" -lt 5; then exit 5; fi\necho ready\nexec cat >/dev/null", nil, 5, 1},
 		{"first route failed", "if test \"$n\" -eq 1; then exit 3; fi\nexit 2", ErrRoute, 3, 0},
-		{"second ready", "if test \"$n\" -lt 2; then exit 2; fi\necho ready 53813\nexec cat >/dev/null", nil, 2, 1},
-		{"lost after start", "echo ready 53813\nsleep .2\nexit 2", ErrLost, 1, 1},
+		{"second ready", "if test \"$n\" -lt 2; then exit 2; fi\necho ready\nexec cat >/dev/null", nil, 2, 1},
+		{"lost after start", "echo ready\nsleep .2\nexit 2", ErrLost, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -143,6 +133,39 @@ func TestSetupAttempts(t *testing.T) {
 
 // The second setup can finish while the first is stalled. Neither one sees
 // browser data until the losing process has been stopped.
+// Only the setup timer is capped. The selected relay inherits cancellation
+// from the owner, not a short-lived startup context.
+func TestCandidateSetupLimits(t *testing.T) {
+	for _, budget := range []time.Duration{setupBudget, 2 * time.Second} {
+		var n atomic.Int32
+		ctx, cancel := context.WithCancel(t.Context())
+		spawn := func(life context.Context, exe, dir string, limit time.Duration) (*relay, error) {
+			if limit <= 0 || limit > budget || limit > candidateBudget {
+				t.Error("attempt exceeded setup budget")
+			}
+			if _, timed := life.Deadline(); timed {
+				t.Error("setup timer leaks into active stream")
+			}
+			if n.Add(1) == 1 {
+				return nil, ErrRoute
+			}
+			return fakeChild(life, "winner", nil), nil
+		}
+		r, err := choose(ctx, "fixture", t.TempDir(), nil, spawn, candidateDelay, budget)
+		if err != nil || r == nil || n.Load() != 2 {
+			cancel()
+			t.Fatal("no retry after failed preflight", err)
+		}
+		cancel()
+		select {
+		case <-r.done:
+		case <-time.After(time.Second):
+			t.Error("owner cancellation left a child behind")
+		}
+		r.close()
+	}
+}
+
 func TestSlowCandidateDoesNotBlockBrowser(t *testing.T) {
 	parent := t.TempDir()
 	first := make(chan string, 1)
@@ -167,14 +190,14 @@ func TestSlowCandidateDoesNotBlockBrowser(t *testing.T) {
 			if <-first == home {
 				t.Error("candidates shared a workspace")
 			}
-			return fakeChild(ctx, 43102, winnerDone), nil
+			return fakeChild(ctx, "winner", winnerDone), nil
 		default:
 			t.Error("unbounded candidates")
 			return nil, ErrRelay
 		}
 	}
 	r, e := choose(t.Context(), "fixture", parent, nil, start, 35*time.Millisecond, 2*time.Second)
-	if e != nil || r.port != 43102 || started.Load() != 2 {
+	if e != nil || r.peer.socket != "winner" || started.Load() != 2 {
 		t.Fatal("failed to choose a ready candidate", e)
 	}
 	defer r.close()
@@ -210,7 +233,7 @@ func TestSimultaneousReadyReturnsOneChild(t *testing.T) {
 		case <-ctx.Done():
 			return nil, ErrRelay
 		}
-		return fakeChild(ctx, 45000+int(n), stopped), nil
+		return fakeChild(ctx, home, stopped), nil
 	}
 	r, e := choose(t.Context(), "fixture", t.TempDir(), nil, spawn, 10*time.Millisecond, time.Second)
 	if e != nil || r == nil {

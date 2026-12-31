@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -188,5 +189,73 @@ func TestTelegramProbeFallback(t *testing.T) {
 	cancel()
 	if !errors.Is(checkForwarding(ctx, failed), ErrCancelled) {
 		t.Fatal("probe ignored cancellation")
+	}
+}
+
+// Wait past the allowed lifetime of a pre-auth connection. A fresh handshake
+// must recheck the original pin and must never ask for or submit a secret twice.
+func TestSlowLoginPrompt(t *testing.T) {
+	for _, test := range []struct {
+		name                   string
+		want                   error
+		dials, authentications int32
+	}{
+		{"restore", nil, 2, 1},
+		{"first-use", nil, 2, 1},
+		{"changed-key", errKeyChanged, 2, 0},
+		{"cancelled", ErrCancelled, 1, 0},
+		{"wrong-secret", errAuth, 2, 1},
+		{"keychain-denied", ErrKeychain, 1, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			peer := newTestPeer(t, false)
+			other := newTestPeer(t, false)
+			p := newProfile(baseConfig(), nil)
+			dialogs := peer.dialogs()
+			h := dialogs.hooks
+			var wantTrust int32
+			if test.name == "first-use" {
+				wantTrust = 1
+			} else {
+				p.Fingerprint = peer.pin
+				h.Trust = nil
+				h.Restoring = true
+			}
+			var dials, reads int32
+			dial := func(ctx context.Context, addr string) (net.Conn, error) {
+				dials++
+				if dials > 1 && test.name == "changed-key" {
+					return other.dial(ctx, addr)
+				}
+				return peer.dial(ctx, addr)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+			defer cancel()
+			h.Password = func(_ context.Context, c Config, fp string) (string, error) {
+				reads++
+				if c != p.Server || fp != peer.pin {
+					return "", ErrCancelled
+				}
+				// The server went away while the user was answering the prompt.
+				peer.drop()
+				time.Sleep(25 * time.Millisecond)
+				switch test.name {
+				case "cancelled":
+					cancel()
+				case "wrong-secret":
+					return rand.Text(), nil
+				case "keychain-denied":
+					return "", ErrKeychain
+				}
+				return peer.pass, nil
+			}
+			client, err := connect(ctx, dial, &p, h, &credentials{}, 5*time.Millisecond)
+			if client != nil {
+				client.Close()
+			}
+			if !errors.Is(err, test.want) || (client == nil) != (test.want != nil) || dials != test.dials || reads != 1 || dialogs.trusts.Load() != wantTrust || peer.login.Load() != test.authentications || other.login.Load() != 0 || dialogs.saves.Load() != 0 {
+				t.Fatalf("unexpected handshake outcome: %v, dials=%d, prompts=%d, logins=%d/%d", err, dials, reads, peer.login.Load(), other.login.Load())
+			}
+		})
 	}
 }

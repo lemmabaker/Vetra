@@ -29,7 +29,7 @@ type generation struct {
 	ready    chan struct{}
 	retired  chan struct{}
 	emptyNow chan struct{}
-	port     int // published when ready closes
+	peer     relayPeer // published when ready closes
 	p        *pool
 	clients  int
 	last     time.Time // excludes the mixnet's own cover traffic
@@ -121,7 +121,7 @@ func (g *generation) run() {
 		if g.ctx.Err() != nil {
 			return nil
 		}
-		g.port = r.port
+		g.peer = r.peer
 		g.touch()
 		p.notify(Status{Online: true})
 		close(g.ready)
@@ -172,7 +172,7 @@ func (p *pool) serve(listener *net.TCPListener) {
 		_ = listener.Close()
 		p.wg.Wait()
 	}()
-	limit := make(chan struct{}, 24)
+	limit := make(chan struct{}, maxStreams)
 	for {
 		c, err := listener.AcceptTCP()
 		if err != nil {

@@ -6,16 +6,16 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"io"
 	"net"
-	"strconv"
+	"path/filepath"
 	"time"
 
 	"golang.org/x/sys/unix"
+	"vetra/internal/local"
 )
 
-const current = 2 // the native module's site + API allowlist
+const maxStreams = 24
 
 var (
 	ErrRelay   = errors.New("Nym недоступна")
@@ -79,31 +79,27 @@ func readHello(ctx context.Context, c net.Conn) (string, []byte) {
 	return host, r.prefix
 }
 
-const established = "HTTP/1.1 200 Connection Established\r\n\r\n"
+// The child creates a Unix socket in its own mode-0700 directory. Verify
+// its PID and UID before forwarding a single byte of the original TLS stream.
+type relayPeer struct {
+	socket string
+	pid    int
+}
 
-// The native helper independently validates both CONNECT and ClientHello.
-// Never send a request body to a proxy which did not acknowledge the tunnel.
-func link(ctx context.Context, port int, host string) (net.Conn, error) {
-	if !allowed(host) || port <= 1024 || port > 65535 {
+func (p relayPeer) dial(ctx context.Context) (net.Conn, error) {
+	if p.pid < 2 || !filepath.IsAbs(p.socket) || ctx.Err() != nil {
 		return nil, ErrRelay
 	}
-	dialer := net.Dialer{Timeout: 2 * time.Second}
-	c, err := dialer.DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	d := net.Dialer{Timeout: 2 * time.Second}
+	c, err := d.DialContext(ctx, "unix", p.socket)
 	if err != nil {
 		return nil, ErrRelay
 	}
-	interrupt := context.AfterFunc(ctx, func() { _ = c.Close() })
-	defer interrupt()
-	var ack [len(established)]byte
-	if c.SetDeadline(time.Now().Add(3*time.Second)) == nil {
-		if _, err = fmt.Fprintf(c, "CONNECT %s:443 HTTP/1.1\r\nHost: %s:443\r\n\r\n", host, host); err == nil {
-			if _, err = io.ReadFull(c, ack[:]); err == nil && string(ack[:]) == established && c.SetDeadline(time.Time{}) == nil && ctx.Err() == nil {
-				return c, nil
-			}
-		}
+	if !local.SameUserProcess(c.(*net.UnixConn), p.pid) || ctx.Err() != nil {
+		_ = c.Close()
+		return nil, ErrRelay
 	}
-	_ = c.Close()
-	return nil, ErrRelay
+	return c, nil
 }
 
 type streamReader struct {
@@ -120,7 +116,7 @@ func (s streamReader) Read(b []byte) (int, error) {
 }
 
 // A browser can abandon its first connection while Nym is starting. Don't
-// forward a stale ClientHello or spend the prepared stream on a closed tab.
+// forward a stale ClientHello or open another stream for a closed tab.
 // MSG_PEEK leaves any subsequent TLS bytes untouched for the actual tunnel.
 func clientPresent(c *net.TCPConn) bool {
 	raw, err := c.SyscallConn()
@@ -156,7 +152,7 @@ func (p *pool) forward(browser *net.TCPConn) {
 	if !clientPresent(browser) {
 		return
 	}
-	upstream, err := link(g.ctx, g.port, host)
+	upstream, err := g.peer.dial(g.ctx)
 	if err != nil {
 		return
 	}

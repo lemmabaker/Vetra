@@ -129,6 +129,17 @@ class PublicationTests(unittest.TestCase):
         spec.loader.exec_module(module)
         return module
 
+    def test_kick_stream_budget(self):
+        # A browser can open the site and API together. At each handoff the
+        # next layer must accept an entire burst without dropping streams.
+        for file, declaration in (
+            ("internal/kick/route.go", "const maxStreams = 24"),
+            ("tools/kick/src/lib.rs", "const MAX_STREAMS: usize = 24;"),
+            ("tools/kick/prepare.py", "mpsc::channel::<UnixStream>(24)"),
+        ):
+            with self.subTest(file=file):
+                self.assertIn(declaration, (kick_lab.ROOT / file).read_text())
+
     def test_requester_source_integrity(self):
         module = self.requester_builder()
         expected = {"nym-sdk", "nym-socks5-client-core", "nym-socks5-requests",

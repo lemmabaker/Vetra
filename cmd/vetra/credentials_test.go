@@ -106,8 +106,16 @@ func TestRememberedLoginAndManualStop(t *testing.T) {
 	if got, e := h.Password(ctx, p.Server, p.Fingerprint); e != nil || got != secret || !v.silent || v.reads != 1 {
 		t.Fatal("silent unlock failed")
 	}
+	settings := filepath.Join(b.folder, preferenceFile)
+	before, err := os.Stat(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if h.Save(ctx, p) != nil || v.writes != 1 || *startup.prefs.Telegram != p {
 		t.Fatal("replaced existing credential during restore")
+	}
+	if after, err := os.Stat(settings); err != nil || !os.SameFile(before, after) {
+		t.Fatal("unchanged settings rewritten on restore", err)
 	}
 	// Normal termination only closes the controller. An explicit stop also
 	// disarms the next launch, retaining the option to reconnect without typing.

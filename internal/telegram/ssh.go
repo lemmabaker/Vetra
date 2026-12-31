@@ -184,9 +184,25 @@ func dialServer(ctx context.Context, addr string) (net.Conn, error) {
 	return d.DialContext(ctx, "tcp", addr)
 }
 
+// A system prompt may outlive the SSH server's pre-authentication timeout.
+// Renew only before a password has been submitted. An actual rejection,
+// a changed key or cancellation never triggers another authentication.
+var errRenewLogin = errors.New("renew idle SSH transport")
+
+func connect(ctx context.Context, dial serverDialer, p *Profile, h Hooks, creds *credentials, grace time.Duration) (*ssh.Client, error) {
+	peer, err := handshake(ctx, dial, p, h, creds, grace)
+	if err != errRenewLogin {
+		return peer, err
+	}
+	if ctx.Err() != nil {
+		return nil, ErrCancelled
+	}
+	return handshake(ctx, dial, p, h, creds, grace)
+}
+
 // No proxy command, shell, SSH config file, forwarded agent or remote command.
 // The host check runs before user authentication, including after reconnects.
-func connect(ctx context.Context, dial serverDialer, p *Profile, h Hooks, creds *credentials) (*ssh.Client, error) {
+func handshake(ctx context.Context, dial serverDialer, p *Profile, h Hooks, creds *credentials, grace time.Duration) (*ssh.Client, error) {
 	c := p.Server
 	netConn, err := dial(ctx, c.Address())
 	if err != nil {
@@ -216,15 +232,25 @@ func connect(ctx context.Context, dial serverDialer, p *Profile, h Hooks, creds 
 	case LoginPassword:
 		method = ssh.PasswordCallback(func() (string, error) {
 			requested = true
+			verified := verifiedHost.Load()
+			if verified == nil || ctx.Err() != nil {
+				credentialErr = ErrCancelled
+				return "", credentialErr
+			}
 			if creds.password == "" {
-				verified := verifiedHost.Load()
-				if h.Password == nil || verified == nil || ctx.Err() != nil {
+				if h.Password == nil {
 					credentialErr = ErrCancelled
 					return "", credentialErr
 				}
-				deadline(150 * time.Second)
+				// Release the unauthenticated socket on a slow prompt. The
+				// prompt itself remains cancellable by the owning session.
+				start := time.Now()
+				deadline(grace)
 				s, e := h.Password(ctx, c, *verified)
-				deadline(18 * time.Second)
+				expired := time.Since(start) >= grace
+				if !expired {
+					deadline(18 * time.Second)
+				}
 				if ctx.Err() != nil || e != nil {
 					switch {
 					case ctx.Err() != nil || errors.Is(e, ErrCancelled):
@@ -241,6 +267,14 @@ func connect(ctx context.Context, dial serverDialer, p *Profile, h Hooks, creds 
 					return "", credentialErr
 				}
 				creds.password = s
+				if expired {
+					// Returning an error from PasswordCallback stops x/crypto
+					// before it creates the password request. Retain the pin
+					// only in this connection's in-memory profile.
+					p.Fingerprint = *verified
+					credentialErr = errRenewLogin
+					return "", credentialErr
+				}
 			}
 			return creds.password, nil
 		})

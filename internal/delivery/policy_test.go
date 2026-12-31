@@ -32,7 +32,7 @@ func TestMetadataUsesOnlyLocalResolver(t *testing.T) {
 	c := core.Defaults()
 	c.TwitchHD, c.Twitch2K, c.ExternalPreviewDNS = true, true, true
 	regular := 0
-	h := handler{opts: For(c), regular: func(ctx context.Context, q dns.Question) (dns.Message, error) {
+	h := handler{opts: For(c).policy(), regular: func(ctx context.Context, q dns.Question) (dns.Message, error) {
 		regular++
 		row := dns.Resource{Header: dns.ResourceHeader{Name: q.Name, Class: dns.ClassINET, Type: q.Type, TTL: 10}}
 		switch q.Type {

@@ -5,7 +5,7 @@ const ribbon = (()=>{
   const canvas=document.getElementById('ribbon'),ctx=canvas.getContext('2d',{alpha:true});
   const copy=document.getElementById('subtitle');
   const labelRange=document.createRange();
-  let safeRight=0,safeBottom=0,previousCopy='',occluded=false;
+  let safeRight=0,safeBottom=0,previousCopy='';
   function textBounds(){
     labelRange.selectNodeContents(copy);
     const viewport=canvas.getBoundingClientRect(),label=labelRange.getBoundingClientRect();
@@ -13,7 +13,7 @@ const ribbon = (()=>{
     safeBottom=Math.max(0,label.bottom-viewport.top)+4;
   }
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  let phase='off',theme='dark',run=0,previous=0,elapsed=0,visible=true;
+  let phase='off',theme='dark',run=0,wake=0,previous=0,elapsed=0,visible=false;
   const palettes={
     dark:[[150,136,237],[195,203,255],[240,237,255]],
     day:[[90,81,161],[126,125,203],[255,255,255]],
@@ -67,19 +67,24 @@ const ribbon = (()=>{
       }
     }
   }
+  // Aim for ~15 fps without waking WebKit for every 60/120 Hz display tick.
+  function schedule(){
+    const wait=Math.max(0,previous+60-performance.now());
+    wake=setTimeout(()=>{wake=0;run=requestAnimationFrame(frame)},wait);
+  }
   function frame(t){
-    if(t-previous>=64){elapsed+=Math.min(100,t-previous);previous=t;draw()}
-    run=requestAnimationFrame(frame);
+    run=0;elapsed+=Math.min(100,t-previous);previous=t;draw();schedule();
   }
   function sync(){
+    if(wake)clearTimeout(wake);
     if(run)cancelAnimationFrame(run);
-    run=0;previous=performance.now();if(!visible||occluded||document.hidden)return;
-    textBounds();draw();
-    if(visible&&!reduced.matches&&!document.hidden&&['active','scan','starting'].includes(phase))run=requestAnimationFrame(frame);
+    wake=run=0;
+    if(!visible)return;
+    previous=performance.now();textBounds();draw();
+    if(!reduced.matches&&['active','scan','starting'].includes(phase))schedule();
   }
-  const obs=new ResizeObserver(()=>{if(visible&&!occluded){textBounds();draw()}});obs.observe(canvas);obs.observe(copy);
-  window.vetraVisibility=shown=>{if(occluded===!shown)return;occluded=!shown;sync()};
-  reduced.addEventListener('change',sync);document.addEventListener('visibilitychange',sync);
+  const obs=new ResizeObserver(()=>{if(visible){textBounds();draw()}});obs.observe(canvas);obs.observe(copy);
+  reduced.addEventListener('change',sync);
   return function(state,mode,isVisible){
     if(state===phase&&mode===theme&&visible===isVisible&&previousCopy===copy.textContent)return;
     previousCopy=copy.textContent;

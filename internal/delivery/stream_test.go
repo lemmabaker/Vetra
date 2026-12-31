@@ -71,7 +71,7 @@ func TestHDFailOpenAndCache(t *testing.T) {
 				return available
 			},
 		}
-		h := handler{opts: Options{Direct: true, TwitchHD: true}, stream: s, regular: func(_ context.Context, q dns.Question) (dns.Message, error) {
+		h := handler{opts: Options{Direct: true, TwitchHD: true}.policy(), stream: s, regular: func(_ context.Context, q dns.Question) (dns.Message, error) {
 			regular++
 			if q.Type == dns.TypeA {
 				return response(q, addr(q, "52.85.154.15", 120)), nil
@@ -112,6 +112,29 @@ func TestHDFailOpenAndCache(t *testing.T) {
 		if valid != available || queries != 2 {
 			t.Fatal("no refresh")
 		}
+	}
+}
+
+func TestCancelledStreamWaiterReleasesDNSWorker(t *testing.T) {
+	s := newStream()
+	if !s.gate.enter(t.Context()) {
+		t.Fatal("cannot simulate a playlist check")
+	}
+	defer s.gate.leave()
+	ctx, cancel := context.WithCancel(t.Context())
+	stop := make(chan bool, 1)
+	go func() {
+		_, ok := s.resolve(ctx, question(core.TwitchPlaylist, dns.TypeA))
+		stop <- ok
+	}()
+	cancel()
+	select {
+	case ok := <-stop:
+		if ok {
+			t.Fatal("canceled request received an edge")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled waiter retained the worker")
 	}
 }
 
@@ -161,8 +184,8 @@ func TestRecordingEdgesStayOnTwitchAndFailOpen(t *testing.T) {
 			normal++
 			return response(q, addr(q, "3.164.60.2", 30)), nil
 		}
-		h := handler{opts: For(c), regular: regular}
-		h.recordings = newRecordings(h.opts, regular)
+		h := handler{opts: For(c).policy(), regular: regular}
+		h.recordings = newRecordings(h.opts.zones, regular)
 		h.recordings[host].verify = func(_ context.Context, ip netip.Addr) bool {
 			checks++
 			if ip.String() != "13.33.235.28" {
@@ -220,14 +243,14 @@ func TestRecordingOptOutAndExternalPreviewConsent(t *testing.T) {
 	for _, name := range []string{h, "cloudfront.net", core.RecordingEdge, "twitch.tv"} {
 		for _, field := range []*[]string{&c.Include, &c.Exclude} {
 			*field = []string{name}
-			if slices.Contains(For(c).Domains(), h) || newRecordings(For(c), nil)[h] != nil {
+			if slices.Contains(For(c).Domains(), h) || newRecordings(For(c).Domains(), nil)[h] != nil {
 				t.Fatal("explicit preference ignored", name)
 			}
 			*field = nil
 		}
 	}
 	c.DisableDirect = true
-	if len(newRecordings(For(c), nil)) != 0 {
+	if len(newRecordings(For(c).Domains(), nil)) != 0 {
 		t.Fatal("archive rules still active")
 	}
 	if _, ok := permittedLookup(hdProvider, question(core.RecordingEdge, dns.TypeA)); ok {

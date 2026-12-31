@@ -76,8 +76,41 @@ static ssize_t capture(int fd, const void *buf, size_t n)
 #define write capture
 #include "../src/macsend.c"
 
+static void ipv6_checksums(void)
+{
+    // IPv6 headers need not begin on a 32-bit boundary. Verify the complete
+    // pseudo-header and payload checksum at every possible byte offset.
+    uint8_t raw[sizeof(struct ip6_hdr) + 8] __attribute__((aligned(8)));
+    uint8_t pseudo[40 + sizeof(struct tcphdr)] = {0};
+    for (unsigned i = 0; i < 32; ++i) pseudo[i] = (uint8_t)(3 + 7 * i);
+    for (unsigned offset = 0; offset < 8; ++offset) {
+        memset(raw, 0, sizeof(raw));
+        struct ip6_hdr *header = (struct ip6_hdr *)(raw + offset);
+        memcpy(raw + offset + offsetof(struct ip6_hdr, ip6_src), pseudo, 32);
+        struct tcphdr tcp = {.th_sport = htons(1357), .th_dport = htons(443)};
+        struct udphdr udp = {.uh_ulen = htons(sizeof(udp)), .uh_dport = htons(53)};
+        struct icmp46 icmp = {.icmp_type = 128};
+        tcp_fix_checksum(&tcp, sizeof(tcp), NULL, header);
+        udp_fix_checksum(&udp, sizeof(udp), NULL, header);
+        icmp6_fix_checksum(&icmp, sizeof(icmp), header);
+        const struct { const void *p; size_t length; uint8_t proto; } cases[] = {
+            {&tcp, sizeof(tcp), IPPROTO_TCP}, {&udp, sizeof(udp), IPPROTO_UDP},
+            {&icmp, sizeof(icmp), IPPROTO_ICMPV6},
+        };
+        for (size_t j = 0; j < sizeof(cases) / sizeof(*cases); ++j) {
+            assert(cases[j].length <= sizeof(pseudo) - 40);
+            pseudo[35] = (uint8_t)cases[j].length;
+            pseudo[39] = cases[j].proto;
+            memcpy(pseudo + 40, cases[j].p, cases[j].length);
+            assert(ip4_compute_csum(pseudo, 40 + cases[j].length) == 0);
+        }
+    }
+    puts("OK IPv6 TCP, UDP and ICMP checksums at eight header offsets");
+}
+
 int main(void)
 {
+    ipv6_checksums();
     setenv("ZAPRET_IFACE", "en42", 1);
     setenv("ZAPRET_GATEWAY_MAC", "02:00:00:00:00:02", 1);
     unsetenv("ZAPRET_GATEWAY6_MAC");

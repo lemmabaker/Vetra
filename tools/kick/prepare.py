@@ -107,10 +107,12 @@ pub fn session_pair() -> std::io::Result<UnixStream> {
     edit(server, "        bind_address: SocketAddr,", "        _bind_address: SocketAddr,")
     edit(server, '        info!("Listening on {bind_address}");\n', "")
     edit(server, "            listening_address: bind_address,\n", "")
+    # The entire permitted browser burst can arrive before the first
+    # incoming.recv() is polled. Keep this bound aligned with MAX_STREAMS.
     edit(server, """let listener = TcpListener::bind(self.listening_address)
             .await
             .tap_err(|err| log::error!("Failed to bind to address: {err}"))?;""",
-         """let (tx, mut incoming) = mpsc::channel::<UnixStream>(16);
+         """let (tx, mut incoming) = mpsc::channel::<UnixStream>(24);
         if PAIRS.set(tx).is_err() {
             return Ok(());
         }""")

@@ -41,46 +41,73 @@ type directTable struct {
 	fixed   string
 	entries map[netip.Addr]time.Time
 	replace func(string) error
+	// A lower bound: extending an existing entry may leave it earlier
+	// than necessary, never later than the first possible expiry.
+	pruneAt time.Time
 }
 
 func (d *directTable) refresh(ips []netip.Addr, now time.Time) error {
 	if len(ips) > 64 {
 		return errors.New("too many addresses")
 	}
-	next := maps.Clone(d.entries)
-	if next == nil {
-		next = make(map[netip.Addr]time.Time)
-	}
-	changed := false
-	for ip, end := range next {
-		if !end.After(now) {
-			delete(next, ip)
-			changed = true
-		}
-	}
+	known := true
 	for _, ip := range ips {
 		if !core.PublicIPv4(ip) {
 			return errors.New("unexpected address")
 		}
-		if _, ok := next[ip]; !ok {
+		if _, ok := d.entries[ip]; !ok {
+			known = false
+		}
+	}
+	until := now.Add(10 * time.Minute)
+	// Notifications often repeat the same edge many times per stream.
+	// Only the supervisor owns this map. Refresh those leases in place,
+	// after validating the entire batch, without touching PF.
+	if known && (len(d.entries) == 0 || now.Before(d.pruneAt)) {
+		for _, ip := range ips {
+			d.entries[ip] = until
+		}
+		if len(ips) != 0 && until.Before(d.pruneAt) {
+			d.pruneAt = until
+		}
+		return nil
+	}
+	// Stage mutations separately. A failed PF operation must not commit
+	// any additions, expirations or renewals, including the prune deadline.
+	next := make(map[netip.Addr]time.Time, len(d.entries)+len(ips))
+	changed := !known
+	for ip, end := range d.entries {
+		if end.After(now) {
+			next[ip] = end
+		} else {
 			changed = true
 		}
-		next[ip] = now.Add(10 * time.Minute)
+	}
+	for _, ip := range ips {
+		next[ip] = until
 	}
 	if len(next) > 768 {
 		return errors.New("direct address limit reached")
 	}
 	if changed {
 		var b strings.Builder
-		b.WriteString(strings.ReplaceAll(d.fixed, ", ", "\n") + "\n")
+		b.WriteString(strings.ReplaceAll(d.fixed, ", ", "\n"))
+		b.WriteByte('\n')
 		for _, ip := range slices.SortedFunc(maps.Keys(next), netip.Addr.Compare) {
-			b.WriteString(ip.String() + "\n")
+			b.WriteString(ip.String())
+			b.WriteByte('\n')
 		}
 		if err := d.replace(b.String()); err != nil {
 			return err
 		}
 	}
 	d.entries = next
+	d.pruneAt = time.Time{}
+	for _, end := range next {
+		if d.pruneAt.IsZero() || end.Before(d.pruneAt) {
+			d.pruneAt = end
+		}
+	}
 	return nil
 }
 

@@ -66,7 +66,7 @@ func TestAPIUsesVerifiedPlaylistCacheAndSeparateTLS(t *testing.T) {
 				},
 				verify: func(_ context.Context, ip netip.Addr) bool { return playlistOK },
 			}
-			h := handler{opts: For(c), stream: playlist, api: newAPI(playlist)}
+			h := handler{opts: For(c).policy(), stream: playlist, api: newAPI(playlist)}
 			h.api.verify = func(_ context.Context, ip netip.Addr) bool {
 				apiProbes++
 				if !playlistOK || ip.String() != "87.228.47.197" {
@@ -127,7 +127,7 @@ func TestAPIScopeRejectsUnrelatedNamesAndStaleConsent(t *testing.T) {
 	c := core.Defaults()
 	c.TwitchHD = true
 	c.Twitch2K = true
-	h := handler{opts: For(c), regular: func(_ context.Context, q dns.Question) (dns.Message, error) {
+	h := handler{opts: For(c).policy(), regular: func(_ context.Context, q dns.Question) (dns.Message, error) {
 		return response(q, addr(q, "199.232.174.214", 70)), nil
 	}}
 	h.stream = &streamResolver{ask: func(context.Context, dns.Question) (dns.Message, error) {
@@ -137,7 +137,8 @@ func TestAPIScopeRejectsUnrelatedNamesAndStaleConsent(t *testing.T) {
 	h.api = newAPI(h.stream)
 	for _, host := range []string{"www.twitch.tv", "id.twitch.tv", "passport.twitch.tv", "irc-ws.chat.twitch.tv", "x.gql.twitch.tv", "gql.twitch.tv.example.org", "api.twitch.tv", "usher2.ttvnw.net", "video-edge.live-video.net", core.TwitchAPI} {
 		if host == core.TwitchAPI {
-			h.opts.Twitch2K = false
+			c.Twitch2K = false
+			h.opts = For(c).policy()
 		}
 		q := question(host, dns.TypeA)
 		raw, _ := request(q, 41)

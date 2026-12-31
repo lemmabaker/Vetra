@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	dns "golang.org/x/net/dns/dnsmessage"
@@ -48,7 +47,7 @@ func (u Update) Valid(o Options) bool {
 
 type streamResolver struct {
 	target string // empty for the playlist, otherwise the exact original hostname
-	mu     sync.Mutex
+	gate   lookupGate
 	ask    exchange
 	verify func(context.Context, netip.Addr) bool
 	ip     netip.Addr
@@ -93,9 +92,8 @@ func verifyAPI(ctx context.Context, ip netip.Addr) bool {
 // Archive lookups use only the network's resolver for Twitch's own video
 // edge. A connection is eligible only after checking the certificate and
 // the response from the original distribution. Nothing is sent to HD DNS.
-func newRecordings(o Options, regular exchange) map[string]*streamResolver {
+func newRecordings(names []string, regular exchange) map[string]*streamResolver {
 	out := make(map[string]*streamResolver)
-	names := o.Domains()
 	for _, host := range core.RecordingHosts() {
 		if !slices.Contains(names, host) {
 			continue
@@ -125,11 +123,10 @@ func (s *streamResolver) resolve(parent context.Context, q dns.Question) (dns.Me
 	default:
 		return dns.Message{}, false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if parent.Err() != nil {
+	if !s.gate.enter(parent) {
 		return dns.Message{}, false
 	}
+	defer s.gate.leave()
 	if !time.Now().Before(s.until) {
 		s.ip = netip.Addr{}
 		s.lookup(parent)
@@ -145,7 +142,7 @@ func (s *streamResolver) resolve(parent context.Context, q dns.Question) (dns.Me
 		// CNAME or IPv6 answer. Other names retain the network's answers.
 		return dns.Message{Header: dns.Header{Response: true}, Questions: []dns.Question{q}}, true
 	}
-	return addressAnswer(q, s.ip, uint32(max(0, time.Until(s.until)/time.Second))), true
+	return addressAnswer(q, uint32(max(0, time.Until(s.until)/time.Second)), s.ip), true
 }
 
 func (s *streamResolver) lookup(parent context.Context) {

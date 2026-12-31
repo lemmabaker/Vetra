@@ -305,9 +305,11 @@ func exerciseNativeTray() {
 	click(d.tray.check, "check", checking)
 	assertMenu(!enabled(d.tray.check) && !enabled(d.tray.search), "overlapping requests")
 	b.set(active)
+	assertMenu(d.pollDelay() == 600*time.Millisecond, "hidden menu check delayed")
 	d.schedulePoll()
 	wait(func() bool { return d.state.State.Stage == "" && !d.loading })
 	d.pollTimer.Stop()
+	assertMenu(d.pollDelay() == 15*time.Second, "idle tray still polling rapidly")
 	noPanel()
 	assertMenu(enabled(d.tray.check), "quiet poll did not restore checks")
 	picking := active

@@ -1,7 +1,6 @@
 package kick
 
 import (
-	"bufio"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -13,7 +12,7 @@ import (
 	"math/big"
 	"net"
 	"os"
-	"strings"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -78,42 +77,25 @@ func testCertificate(t *testing.T) (tls.Certificate, *x509.CertPool) {
 func fakeEndpoint(c net.Conn, cert tls.Certificate) error {
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(4 * time.Second))
-	reader := bufio.NewReader(c)
-	first, err := reader.ReadString('\n')
-	if err != nil {
-		return err
-	}
-	authority := strings.TrimSuffix(strings.TrimPrefix(first, "CONNECT "), ":443 HTTP/1.1\r\n")
-	if !allowed(authority) {
-		return errors.New("bad CONNECT target")
-	}
-	second, _ := reader.ReadString('\n')
-	end, _ := reader.ReadString('\n')
-	if second != "Host: "+authority+":443\r\n" || end != "\r\n" || reader.Buffered() != 0 {
-		return errors.New("unsolicited bytes before ACK")
-	}
-	if _, e := io.WriteString(c, established); e != nil {
-		return e
-	}
 	server := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13})
 	defer server.Close()
 	if e := server.Handshake(); e != nil {
 		return e
 	}
-	if server.ConnectionState().ServerName != authority {
+	if !allowed(server.ConnectionState().ServerName) {
 		return errors.New("SNI mismatch")
 	}
 	var data [4]byte
 	if _, err := io.ReadFull(server, data[:]); err != nil || string(data[:]) != "ping" {
 		return errors.New("request lost")
 	}
-	_, err = io.WriteString(server, "pong")
+	_, err := io.WriteString(server, "pong")
 	return err
 }
 
-func fakeChild(ctx context.Context, port int, closed chan<- struct{}) *relay {
+func fakeChild(ctx context.Context, socket string, closed chan<- struct{}) *relay {
 	life, cancel := context.WithCancel(ctx)
-	r := &relay{port: port, cancel: cancel, done: make(chan struct{})}
+	r := &relay{peer: relayPeer{socket: socket, pid: os.Getpid()}, cancel: cancel, done: make(chan struct{})}
 	go func() {
 		<-life.Done()
 		close(r.done)
@@ -126,13 +108,13 @@ func fakeChild(ctx context.Context, port int, closed chan<- struct{}) *relay {
 
 func TestBrowserTLSRoundTripLazySharedAndIdle(t *testing.T) {
 	cert, roots := testCertificate(t)
-	target := loopback(t)
+	target := localRelay(t)
 	var calls atomic.Int32
 	stopped := make(chan struct{}, 2)
 	addr, stop := background(t, func(ctx context.Context, dir string, notify func(int)) (*relay, error) {
 		calls.Add(1)
 		time.Sleep(45 * time.Millisecond)
-		return fakeChild(ctx, target.Addr().(*net.TCPAddr).Port, stopped), nil
+		return fakeChild(ctx, target.Addr().String(), stopped), nil
 	}, 180*time.Millisecond, time.Second)
 	if calls.Load() != 0 {
 		t.Fatal("eager start")
@@ -141,7 +123,7 @@ func TestBrowserTLSRoundTripLazySharedAndIdle(t *testing.T) {
 		results := make(chan error, count*2)
 		go func() {
 			for i := 0; i < count; i++ {
-				c, e := target.AcceptTCP()
+				c, e := target.AcceptUnix()
 				if e != nil {
 					results <- e
 					continue
@@ -182,7 +164,7 @@ func TestBrowserTLSRoundTripLazySharedAndIdle(t *testing.T) {
 			}
 		}
 	}
-	batch(8)
+	batch(maxStreams)
 	if calls.Load() != 1 {
 		t.Fatal("concurrent startups", calls.Load())
 	}
@@ -269,39 +251,40 @@ func TestCooldownAndCancellationDuringStartup(t *testing.T) {
 	}
 }
 
-func TestNoRelayDataOnRejectedConnect(t *testing.T) {
-	for _, host := range []string{"test.invalid", "kick.com\r\nX: injected", "assets.kick.com"} {
-		if _, e := link(t.Context(), 49000, host); e == nil {
-			t.Fatal("host accepted")
+// Keep the socket path below Darwin's limit even with long test names.
+func localRelay(t *testing.T) *net.UnixListener {
+	t.Helper()
+	tmp, err := os.MkdirTemp("", "vtr-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(tmp, "r"), Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return l
+}
+
+func TestNoTLSBytesOnWrongRelayProcess(t *testing.T) {
+	l := localRelay(t)
+	name := l.Addr().String()
+	for _, peer := range []relayPeer{{name, 0}, {"relative", os.Getpid()}, {name, os.Getpid() + 1}} {
+		if c, e := peer.dial(t.Context()); e == nil {
+			c.Close()
+			t.Fatal("untrusted process accepted")
 		}
 	}
-	l := loopback(t)
-	done := make(chan error, 1)
-	go func() {
-		c, err := l.AcceptTCP()
-		if err != nil {
-			done <- err
-			return
-		}
-		defer c.Close()
-		_ = c.SetDeadline(time.Now().Add(2 * time.Second))
-		b := bufio.NewReader(c)
-		for range 3 {
-			_, _ = b.ReadString('\n')
-		}
-		_, _ = io.WriteString(c, strings.Repeat("x", len(established)))
-		if _, e := b.ReadByte(); e != io.EOF {
-			done <- errors.New("data after rejected tunnel")
-			return
-		}
-		done <- nil
-	}()
-	if c, e := link(t.Context(), l.Addr().(*net.TCPAddr).Port, "kick.com"); e == nil {
-		c.Close()
-		t.Fatal("false ack accepted")
+	_ = l.SetDeadline(time.Now().Add(time.Second))
+	c, err := l.AcceptUnix()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if e := <-done; e != nil {
-		t.Fatal(e)
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(time.Second))
+	if n, e := c.Read(make([]byte, 1)); n != 0 || e != io.EOF {
+		t.Fatal("private bytes sent before checking peer")
 	}
 }
 
@@ -389,7 +372,7 @@ func TestActiveConnectionQuietTimeout(t *testing.T) {
 			}
 		},
 		start: func(ctx context.Context, _ string, _ func(int)) (*relay, error) {
-			return fakeChild(ctx, 45600, stopped), nil
+			return fakeChild(ctx, "test", stopped), nil
 		},
 	}
 	g := p.acquire()
@@ -427,7 +410,7 @@ func TestUnexpectedChildExitIsNotReplayed(t *testing.T) {
 		},
 		start: func(context.Context, string, func(int)) (*relay, error) {
 			runs.Add(1)
-			return &relay{port: 45700, exit: 4, cancel: func() {}, done: exited}, nil
+			return &relay{exit: 4, cancel: func() {}, done: exited}, nil
 		},
 	}
 	g := p.acquire()

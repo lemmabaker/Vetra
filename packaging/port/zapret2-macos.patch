@@ -96,3 +96,26 @@ diff --git a/nfq2/desync.c b/nfq2/desync.c
 +		!strcmp(ps.dp->name, "Googlevideo QUIC") && ps.ctrack_replay && !ps.ctrack_replay->hostname_is_ip)
 +		media_consider(dis->ip, dis->udp, ps.ctrack_replay->hostname);
 +#endif
+diff --git a/nfq2/checksum.c b/nfq2/checksum.c
+--- a/nfq2/checksum.c
++++ b/nfq2/checksum.c
+@@ -140 +140,6 @@
+-		tcp6_fix_checksum(tcp, len, &ip6hdr->ip6_src, &ip6hdr->ip6_dst);
++	{
++		// Darwin's IPv6 header is packed. Copy by value before passing
++		// typed pointers to the naturally aligned checksum helper.
++		const struct in6_addr src = ip6hdr->ip6_src, dst = ip6hdr->ip6_dst;
++		tcp6_fix_checksum(tcp, len, &src, &dst);
++	}
+@@ -160 +165,6 @@
+-		udp6_fix_checksum(udp, len, &ip6hdr->ip6_src, &ip6hdr->ip6_dst);
++	{
++		// Darwin's IPv6 header is packed. Copy by value before passing
++		// typed pointers to the naturally aligned checksum helper.
++		const struct in6_addr src = ip6hdr->ip6_src, dst = ip6hdr->ip6_dst;
++		udp6_fix_checksum(udp, len, &src, &dst);
++	}
+@@ -171 +181,2 @@
+-	icmp->icmp_cksum = csum_ipv6_magic(&ip6hdr->ip6_src, &ip6hdr->ip6_dst, len, IPPROTO_ICMPV6, csum_partial(icmp, len));
++	const struct in6_addr src = ip6hdr->ip6_src, dst = ip6hdr->ip6_dst;
++	icmp->icmp_cksum = csum_ipv6_magic(&src, &dst, len, IPPROTO_ICMPV6, csum_partial(icmp, len));

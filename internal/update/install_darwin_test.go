@@ -132,7 +132,46 @@ func TestSignedReleaseSwap(t *testing.T) {
 	if e != nil || !m.matches(data) {
 		t.Fatal("signature or digest mismatch")
 	}
-	p := Package{m, data}
+	checkReleaseSwap(t, Package{m, data}, true)
+}
+
+// Opt-in live smoke test for the public feed. No GitHub token, private signing
+// key, production install, application launch or service restart is needed.
+func TestPublicReleaseDownloadAndSwap(t *testing.T) {
+	if os.Getenv("VETRA_CHECK_PUBLIC_UPDATE") != "1" {
+		t.Skip("requires explicit access to the public release server")
+	}
+	c := New()
+	const old = "1.9.1"
+	release, err := c.Latest(t.Context(), old)
+	if err != nil || release.Version == "" {
+		t.Fatal("public release metadata", err)
+	}
+	same, err := c.Latest(t.Context(), release.Version)
+	if err != nil || same.Version != "" {
+		t.Fatal("offered the same version again", err)
+	}
+	current, err := c.Latest(t.Context(), core.Version)
+	newerVersion, versionErr := newer(release.Version, core.Version)
+	if err != nil || versionErr != nil || (current.Version != "") != newerVersion {
+		t.Fatal("unexpected offer to installed version", err, versionErr)
+	}
+	var last int
+	p, err := c.Download(t.Context(), old, release, func(progress int) {
+		if progress <= last || progress > 100 {
+			t.Fatal("invalid progress")
+		}
+		last = progress
+	})
+	if err != nil || p.Version() != release.Version || last != 100 {
+		t.Fatal("download or verification", err)
+	}
+	t.Logf("verified public version %s, %d bytes, upgrade available: %t", release.Version, len(p.archive), newerVersion)
+	checkReleaseSwap(t, p, false)
+}
+
+func checkReleaseSwap(t *testing.T, p Package, launchUI bool) {
+	t.Helper()
 	target := testTarget(t)
 	stop := func() error { return nil }
 	err := target.install(t.Context(), p, "1.9.1", validateBundle, stop, func(path, v string) error { return waitForLaunch(exec.Command("/usr/bin/false"), v) })
@@ -140,13 +179,16 @@ func TestSignedReleaseSwap(t *testing.T) {
 		t.Fatal("real rollback", err)
 	}
 	if err = target.install(t.Context(), p, "1.9.1", validateBundle, stop, func(path, v string) error {
+		if !launchUI {
+			return validateBundle(t.Context(), path, v)
+		}
 		cmd := exec.Command(filepath.Join(path, mainBinary), "--ui-check", "--update-launch")
 		cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
 		return waitForLaunch(cmd, v)
 	}); err != nil {
 		t.Fatal("real install", err)
 	}
-	if target.stillInstalled() || validateBundle(t.Context(), target.path, core.Version) != nil {
+	if target.stillInstalled() || validateBundle(t.Context(), target.path, p.Version()) != nil {
 		t.Fatal("bad replacement")
 	}
 }

@@ -36,6 +36,7 @@ async page => {
  verify(await page.locator('.result').count()===10,'Ten service endpoints');
  verify(await page.evaluate(()=>document.fonts.check('500 14px Onest')),'Local font is loaded');
  verify(await at('scan').isDisabled(),'No scanning while off');
+ verify(await page.evaluate(()=>!clockTimer),'No overview timer when disabled');
  const testHeader=async tag=>{
   await page.waitForFunction(()=>window.headerQA?.[0]===innerWidth&&window.headerQA?.[1]===innerHeight,null,{timeout:3000});
   verify(await page.evaluate(()=>{
@@ -298,7 +299,49 @@ async page => {
   f.state.events=[{time:Date.now(),message:'Проверка интерфейса'}];f.theme='dark';
   window.vetraRender(f)
  });
+ verify(await page.evaluate(()=>{
+  const previous=clone(frame);
+  const f=clone(frame);f.state.report.checks=[];f.kickModule=true;f.state.kickRoute='armed';
+  f.state.config.twitchHD=true;f.state.config.twitch2K=true;
+  window.vetraRender(f);
+  const hint=$('subtitle').textContent;
+  f.state.kickRoute='busy';window.vetraRender(f);
+  const busy=$('subtitle').textContent;
+  f.kickModule=false;window.vetraRender(f);
+  const regular=$('subtitle').textContent;
+  window.vetraRender(previous);
+  return hint.includes('через Nym')&&hint.includes('Twitch 2K')&&busy.includes('без Nym')&&!regular.includes('Nym')
+ }),'Overview differentiates enabled Kick, occupied port and standard build');
+ verify(await page.evaluate(()=>{
+  const before=$('duration').textContent;
+  if(!clockTimer)return false;
+  window.vetraVisibility(false);
+  const previous=clone(frame),f=clone(frame);f.state.since-=60000;window.vetraRender(f);
+  const paused=!clockTimer&&$('duration').textContent===before;
+  window.vetraVisibility(true);
+  const resumed=clockTimer&&$('duration').textContent!==before;
+  window.vetraRender(previous);
+  return paused&&resumed
+ }),'Occluded clock pauses and catches up instantly');
+ await page.evaluate(()=>{
+  const ctx=$('ribbon').getContext('2d'),clear=ctx.clearRect.bind(ctx);
+  window.ribbonDraws=0;
+  ctx.clearRect=(...args)=>{window.ribbonDraws++;clear(...args)};
+ });
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await page.waitForFunction(()=>window.ribbonDraws>=3,null,{timeout:5000});
+ await page.evaluate(()=>{window.vetraVisibility(false);window.ribbonDraws=0});
+ await page.waitForTimeout(300);
+ verify(await page.evaluate(()=>!window.ribbonDraws),'Covered window stops ribbon redraws');
+ await page.evaluate(()=>window.vetraVisibility(true));
+ await page.waitForFunction(()=>window.ribbonDraws>=3,null,{timeout:5000});
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.waitForTimeout(150);
+ await page.evaluate(()=>{window.ribbonDraws=0});
+ await page.waitForTimeout(300);
+ verify(await page.evaluate(()=>!window.ribbonDraws),'Reduced motion uses a still ribbon');
  await show('nav [data-open=log]');
+ verify(await page.evaluate(()=>!clockTimer),'No overview timer on other tabs');
  const safe=await page.evaluate(()=>{
   const previous=clone(frame);
   const f=clone(frame);
@@ -381,6 +424,7 @@ async page => {
  await photo('Fixture-Scan');
  await page.evaluate(()=>{const f=clone(frame);Object.assign(f.state,{stage:'',phase:'paused',reason:'Активен VPN. Жду Wi-Fi или Ethernet.'});window.vetraRender(f)});
  verify((await at('title').innerText()).includes('Пауза')&&!await at('duration').isVisible(),'VPN pause');
+ verify(await page.evaluate(()=>!clockTimer),'No overview timer while paused');
  await page.evaluate(()=>{const f=clone(frame);f.repair=true;f.state.phase='failed';window.vetraRender(f)});
  verify((await at('power').innerText()).includes('Восстановить'),'Disconnected service');
  await show('#preferences');

@@ -175,9 +175,7 @@ func (d *desktop) installDelegate() {
 		{Cmd: named("applicationShouldTerminateAfterLastWindowClosed:"), Fn: func(id, sel, id) bool { return false }},
 		{Cmd: named("windowDidChangeOcclusionState:"), Fn: func(id, sel, id) {
 			if d.web != 0 && d.ready {
-				visible := uint64(send(d.window, "occlusionState"))&2 != 0
-				js := fmt.Sprintf("window.vetraVisibility?.(%t)", visible)
-				send(d.web, "evaluateJavaScript:completionHandler:", text(js), id(0))
+				d.syncPanelVisibility()
 			}
 		}},
 		{Cmd: named("traySpaceChanged:"), Fn: func(id, sel, id) {
@@ -374,15 +372,37 @@ func (d *desktop) poll() {
 	}
 	d.schedulePoll()
 }
-func (d *desktop) schedulePoll() {
+func (d *desktop) panelVisible() bool {
+	const visible = 1 << 1 // NSWindowOcclusionStateVisible
+	return d.window != 0 && nativeBool(d.window, "isVisible") && uint64(send(d.window, "occlusionState"))&visible != 0
+}
+func (d *desktop) syncPanelVisibility() {
+	visible := d.panelVisible()
+	js := fmt.Sprintf("window.vetraVisibility?.(%t)", visible)
+	send(d.web, "evaluateJavaScript:completionHandler:", text(js), id(0))
+	if d.pollTimer == nil || d.uiTest {
+		return
+	}
+	// A covered window can spend up to 15 s between idle checks. Refresh on
+	// return without re-opening the panel or interrupting a pending command.
+	if visible && !d.inflight && !d.loading {
+		d.request(command{Request: core.Request{Op: "status"}})
+	}
+	d.schedulePoll()
+}
+func (d *desktop) pollDelay() time.Duration {
 	// A check started in the menu completes asynchronously. Fetch its result
 	// promptly even if the user has never opened the main window.
-	delay := 15 * time.Second
 	if d.state.Telegram.Phase == telegram.Connecting || d.state.Telegram.Phase == telegram.Retrying || d.state.State.Stage != "" || d.state.State.Phase == "starting" || d.state.State.Phase == "stopping" {
-		delay = 600 * time.Millisecond
-	} else if d.window != 0 && nativeBool(d.window, "isVisible") {
-		delay = 2 * time.Second
+		return 600 * time.Millisecond
 	}
+	if d.panelVisible() {
+		return 2 * time.Second
+	}
+	return 15 * time.Second
+}
+func (d *desktop) schedulePoll() {
+	delay := d.pollDelay()
 	if d.pollTimer != nil {
 		d.pollTimer.Stop()
 	}
@@ -458,6 +478,9 @@ func (d *desktop) receive(m id) {
 		return
 	case "ready":
 		d.ready = true
+		if !d.panelVisible() {
+			d.syncPanelVisibility()
+		}
 	case "quit":
 		send(d.app, "terminate:", id(0))
 		return

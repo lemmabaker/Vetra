@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"net"
 	"net/netip"
 	"slices"
@@ -71,7 +72,7 @@ func TestKickDirectDelivery(t *testing.T) {
 			cdn := question("media.cdn.example", dns.TypeA)
 			c := core.Defaults()
 			var routed, lookups int
-			h := handler{opts: For(c), regular: func(_ context.Context, got dns.Question) (dns.Message, error) {
+			h := handler{opts: For(c).policy(), regular: func(_ context.Context, got dns.Question) (dns.Message, error) {
 				if got != q {
 					t.Fatal("unexpected question", got)
 				}
@@ -94,7 +95,7 @@ func TestKickDirectDelivery(t *testing.T) {
 				t.Fatal("missing route before reply", routed, lookups)
 			}
 			c.Include = []string{host}
-			h.opts = For(c)
+			h.opts = For(c).policy()
 			queryScoped(t, &h, host, dns.TypeA, false)
 			if routed != 2 {
 				t.Fatal("forced inclusion was ignored")
@@ -149,7 +150,7 @@ func TestCanonicalAnswersOnly(t *testing.T) {
 }
 func TestOnlyExpectedNamesAndTypesReachTheNetwork(t *testing.T) {
 	calls := 0
-	h := handler{opts: For(core.Defaults()), regular: func(_ context.Context, q dns.Question) (dns.Message, error) { calls++; return response(q), nil }}
+	h := handler{opts: For(core.Defaults()).policy(), regular: func(_ context.Context, q dns.Question) (dns.Message, error) { calls++; return response(q), nil }}
 	for _, q := range []dns.Question{question("roblox.com.x.test", dns.TypeA), question("badttvnw.net", dns.TypeAAAA), question("google.com", dns.TypeA), question("tr.rbxcdn.com", dns.TypeAXFR)} {
 		raw, _ := request(q, 34)
 		var m dns.Message
@@ -206,6 +207,62 @@ func TestPreviewFallbackRequiresWorkingImage(t *testing.T) {
 		t.Fatal("rejected IP leaked to app")
 	}
 }
+func TestPreviewCancelDoesNotPoisonOtherRequests(t *testing.T) {
+	q := question(previewHost, dns.TypeA)
+	started := make(chan struct{})
+	requests := 0
+	p := previewResolver{
+		regular: func(ctx context.Context, query dns.Question) (dns.Message, error) {
+			requests++
+			if requests == 1 {
+				close(started)
+				<-ctx.Done()
+				return dns.Message{}, ctx.Err()
+			}
+			return response(query, addr(query, "2.19.183.174", 30)), nil
+		},
+		verify: func(context.Context, netip.Addr) bool { return true },
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() { _, err := p.resolve(ctx, q); finished <- err }()
+	<-started
+	waiter, stop := context.WithCancel(t.Context())
+	stop()
+	if _, err := p.resolve(waiter, q); err != context.Canceled {
+		t.Fatal("canceled waiter queued a second probe", err)
+	}
+	cancel()
+	if err := <-finished; err != context.Canceled || requests != 1 || !p.expiry.IsZero() {
+		t.Fatal("canceled request retried or stored a negative result", err, requests)
+	}
+	if m, err := p.resolve(t.Context(), q); err != nil || len(m.Answers) != 1 || requests != 2 {
+		t.Fatal("next request should succeed immediately", err)
+	}
+}
+
+func TestCancelledPreviewMetadataIsRetried(t *testing.T) {
+	var cancel context.CancelFunc
+	calls := 0
+	verify := sampleVerifier(func(ctx context.Context, q dns.Question) (dns.Message, error) {
+		calls++
+		cancel()
+		return dns.Message{}, ctx.Err()
+	})
+	for range 2 {
+		var ctx context.Context
+		ctx, cancel = context.WithCancel(t.Context())
+		if verify(ctx, netip.MustParseAddr("2.19.183.174")) {
+			t.Fatal("canceled verification succeeded")
+		}
+		cancel()
+	}
+	if calls != 2 {
+		t.Fatal("cancellation suppressed the next metadata check")
+	}
+}
+
 func TestPartialCNAMEUsesRobloxFirst(t *testing.T) {
 	q := question(previewHost, dns.TypeA)
 	p := previewResolver{regular: func(_ context.Context, x dns.Question) (dns.Message, error) {
@@ -240,7 +297,7 @@ func TestLoopbackUDPAndTCP(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var routes atomic.Int32
-	h := handler{opts: For(core.Defaults()), regular: func(_ context.Context, q dns.Question) (dns.Message, error) {
+	h := handler{opts: For(core.Defaults()).policy(), regular: func(_ context.Context, q dns.Question) (dns.Message, error) {
 		return response(q, addr(q, "52.85.154.15", 100)), nil
 	}, route: func(ips []netip.Addr, _ string) error {
 		if len(ips) != 1 || ips[0].String() != "52.85.154.15" {
@@ -278,11 +335,12 @@ func TestLoopbackUDPAndTCP(t *testing.T) {
 }
 
 func TestKickScopedAnswers(t *testing.T) {
-	h := handler{opts: For(core.Defaults())}
-	if h.opts.Kick {
+	o := For(core.Defaults())
+	if o.Kick {
 		t.Fatal("route enabled before binding")
 	}
-	h.opts.Kick = true
+	o.Kick = true
+	h := handler{opts: o.policy()}
 	queries, updates := 0, 0
 	h.regular = func(_ context.Context, q dns.Question) (dns.Message, error) {
 		queries++
@@ -329,20 +387,53 @@ func TestKickScopedAnswers(t *testing.T) {
 		t.Fatal("metadata handled by the relay")
 	}
 	for _, rule := range []string{"include", "exclude", "inactive"} {
-		h.opts = For(core.Defaults())
-		h.opts.Kick = true
+		o := For(core.Defaults())
+		o.Kick = true
 		switch rule {
 		case "include":
-			h.opts.Include = []string{"web.kick.com"}
+			o.Include = []string{"web.kick.com"}
 		case "exclude":
-			h.opts.Exclude = []string{"web.kick.com"}
+			o.Exclude = []string{"web.kick.com"}
 		case "inactive":
-			h.opts.Kick = false
+			o.Kick = false
 		}
+		h.opts = o.policy()
 		before = queries
 		r := queryScoped(t, &h, "web.kick.com", dns.TypeA, false)
 		if queries != before+1 || len(r.Answers) != 1 || r.Answers[0].Body.(*dns.AResource).A[0] == 127 {
 			t.Fatal("ignored", rule)
+		}
+	}
+}
+
+// Exercise DNS dispatch without a network or any cached answers. The policy
+// remains fixed for the lifetime of a worker, even with large custom lists.
+func BenchmarkAnswer(b *testing.B) {
+	for _, size := range []int{0, 180} {
+		c := core.Defaults()
+		c.TwitchHD, c.Twitch2K = true, true
+		for i := 0; i < size; i++ {
+			c.Include = append(c.Include, fmt.Sprintf("user-chosen-site-with-a-long-label-%d.example", i))
+			c.Exclude = append(c.Exclude, fmt.Sprintf("excluded-site-with-a-long-label-%d.example", i))
+		}
+		o := For(c)
+		o.Kick = true
+		for _, name := range []string{"web.kick.com", "clientsettingscdn.roblox.com", "other.invalid"} {
+			b.Run(fmt.Sprintf("%s/%d", name, size), func(b *testing.B) {
+				h := handler{opts: o.policy(), regular: func(_ context.Context, q dns.Question) (dns.Message, error) {
+					return response(q, addr(q, "66.33.1.48", 120)), nil
+				}}
+				raw, err := request(question(name, dns.TypeA), 17)
+				if err != nil {
+					b.Fatal(err)
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					if len(h.answer(b.Context(), raw, false)) < 12 {
+						b.Fatal("no reply")
+					}
+				}
+			})
 		}
 	}
 }

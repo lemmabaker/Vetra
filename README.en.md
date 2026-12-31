@@ -14,7 +14,7 @@
 
 **Vetra** is a Russian-language macOS menu bar app for networks that filter traffic by domain or protocol. It processes selected outgoing IPv4 packets on the Mac and remembers a working profile for each network. The basic mode requires no account, VPN or remote relay. Sites can still see your public IP.
 
-**Local build 1.11.2.** In the [experimental build](tools/kick/README.md), turn on Vetra and open Kick in your usual browser. A temporary Mac-wide DNS rule routes HTTPS for the site and API through Nym, including signed-in sessions. The first page may take over a minute to load. Turn off this route under V → Kick. See the [privacy notes](PRIVACY.md#kick). The download links point to stable release 1.11.0 without Nym.
+**Local build 1.11.3.** In the [experimental build](tools/kick/README.md), turn on Vetra and open Kick in your usual browser. A temporary Mac-wide DNS rule routes HTTPS for the site and API through Nym, including signed-in sessions. The first page may take over a minute to load. Turn off this route under V → Kick. See the [privacy notes](PRIVACY.md#kick). The download links point to stable release 1.11.0 without Nym.
 
 ## Start a session
 

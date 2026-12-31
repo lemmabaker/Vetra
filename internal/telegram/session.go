@@ -189,7 +189,7 @@ func (c *Controller) run(s *session, p Profile, h Hooks) {
 			}
 			backoff = min(60*time.Second, 2*backoff)
 		}
-		peer, err := connect(s.ctx, dial, &p, h, &creds)
+		peer, err := connect(s.ctx, dial, &p, h, &creds, 30*time.Second)
 		if err != nil {
 			if (!initial || h.Restoring) && errors.Is(err, errNetwork) {
 				retry()

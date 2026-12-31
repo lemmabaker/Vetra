@@ -1,7 +1,7 @@
-//! Network Requester for one isolated Vetra browser process.
+//! Network Requester for one isolated Vetra session.
 //! The SDK's local SOCKS endpoint is compiled as a bounded set of unnamed
 //! Unix socket pairs. No SOCKS listener is exposed to other processes.
-use super::{Result, Scope};
+use super::{Result, API, SITE};
 use nym_sdk::{
     mixnet::{MixnetClientBuilder, NetworkRequesterSelector, Socks5, Socks5MixnetClient},
     DebugConfig,
@@ -48,7 +48,7 @@ impl Tunnel {
             .debug_config(settings())
             .build()
             .map_err(|_| "client")?;
-        // The parent can try another entry before launching the browser.
+        // The parent can try another entry before committing the route.
         // Leave time in its overall budget for both TLS confirmations.
         let online = timeout(
             Duration::from_secs(6),
@@ -87,11 +87,10 @@ impl Tunnel {
     }
 }
 
-// Limit this private protocol to the exact domains accepted by the HTTP and
-// TLS gates. DNS for these names happens at the requester. The SOCKS reply
-// only says that the SDK accepted the request. TLS preflight confirms reachability.
+// DNS for the two allowed names happens at the requester. A SOCKS reply
+// confirms SDK acceptance only. TLS preflight checks reachability.
 async fn negotiate(s: &mut (impl AsyncRead + AsyncWrite + Unpin), host: &str) -> Result<()> {
-    if !Scope::Both.permitted(host) {
+    if !matches!(host, SITE | API) {
         return Err("target");
     }
     s.write_all(&[5, 1, 0]).await.map_err(|_| "hello")?;
@@ -116,7 +115,6 @@ async fn negotiate(s: &mut (impl AsyncRead + AsyncWrite + Unpin), host: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{API, SITE};
     use tokio::io::duplex;
 
     #[test]

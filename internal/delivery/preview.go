@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
-	"sync"
 	"time"
 
 	dns "golang.org/x/net/dns/dnsmessage"
@@ -19,7 +18,7 @@ import (
 // The real service may be behind either Akamai or CloudFront. A partial
 // CNAME or a public-looking address alone is not evidence that images work.
 type previewResolver struct {
-	mu      sync.Mutex
+	gate    lookupGate
 	regular exchange
 	backups []exchange
 	verify  func(context.Context, netip.Addr) bool
@@ -37,23 +36,25 @@ func newPreview(regular exchange, external bool) *previewResolver {
 }
 
 func (p *previewResolver) resolve(ctx context.Context, q dns.Question) (dns.Message, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if ctx.Err() != nil {
+	if !p.gate.enter(ctx) {
 		return dns.Message{}, ctx.Err()
 	}
-	if time.Now().Before(p.expiry) {
+	defer p.gate.leave()
+	if left := time.Until(p.expiry); left > 0 {
 		if !p.ip.IsValid() {
 			return dns.Message{}, errDNS
 		}
-		return addressAnswer(q, p.ip, uint32(time.Until(p.expiry)/time.Second)), nil
+		return addressAnswer(q, uint32(left/time.Second), p.ip), nil
 	}
 	seen := map[netip.Addr]bool{}
 	try := func(ask exchange, query dns.Question) bool {
+		if ctx.Err() != nil {
+			return false
+		}
 		child, cancel := context.WithTimeout(ctx, 1150*time.Millisecond)
 		m, err := ask(child, query)
 		cancel()
-		if err != nil {
+		if err != nil || ctx.Err() != nil {
 			return false
 		}
 		records, _ := linked(m, query)
@@ -72,7 +73,7 @@ func (p *previewResolver) resolve(ctx context.Context, q dns.Question) (dns.Mess
 			probe, end := context.WithTimeout(ctx, 1400*time.Millisecond)
 			good := p.verify(probe, ip)
 			end()
-			if good {
+			if good && ctx.Err() == nil {
 				p.ip = ip
 				p.expiry = time.Now().Add(time.Duration(min(r.Header.TTL, 60)) * time.Second)
 				return true
@@ -94,16 +95,15 @@ func (p *previewResolver) resolve(ctx context.Context, q dns.Question) (dns.Mess
 		}
 		ok = try(backup, q)
 	}
+	if err := ctx.Err(); err != nil {
+		return dns.Message{}, err
+	}
 	if !ok {
 		p.ip = netip.Addr{}
 		p.expiry = time.Now().Add(2 * time.Second)
 		return dns.Message{}, errDNS
 	}
-	return addressAnswer(q, p.ip, uint32(max(0, time.Until(p.expiry)/time.Second))), nil
-}
-
-func addressAnswer(q dns.Question, ip netip.Addr, ttl uint32) dns.Message {
-	return dns.Message{Header: dns.Header{Response: true}, Questions: []dns.Question{q}, Answers: []dns.Resource{{Header: dns.ResourceHeader{Name: q.Name, Type: dns.TypeA, Class: dns.ClassINET, TTL: ttl}, Body: &dns.AResource{A: ip.As4()}}}}
+	return addressAnswer(q, uint32(max(0, time.Until(p.expiry)/time.Second)), p.ip), nil
 }
 
 // Fetch a small public PNG without using an account or following redirects.
@@ -113,13 +113,17 @@ func sampleVerifier(regular exchange) func(context.Context, netip.Addr) bool {
 	var url string
 	var until time.Time
 	return func(ctx context.Context, ip netip.Addr) bool {
-		if !core.PublicIPv4(ip) {
+		if !core.PublicIPv4(ip) || ctx.Err() != nil {
 			return false
 		}
 		if time.Now().After(until) {
 			child, end := context.WithTimeout(ctx, 700*time.Millisecond)
-			url = sampleLink(child, regular)
+			next := sampleLink(child, regular)
 			end()
+			if ctx.Err() != nil {
+				return false
+			}
+			url = next
 			until = time.Now().Add(10 * time.Minute)
 			if url == "" {
 				until = time.Now().Add(30 * time.Second)

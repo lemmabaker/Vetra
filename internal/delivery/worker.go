@@ -26,7 +26,11 @@ func Worker() error {
 	parent := bufio.NewScanner(os.Stdin)
 	parent.Buffer(make([]byte, 4096), core.MaxRequest)
 	var o Options
-	if !parent.Scan() || json.Unmarshal(parent.Bytes(), &o) != nil || len(o.Domains()) == 0 {
+	if !parent.Scan() || json.Unmarshal(parent.Bytes(), &o) != nil {
+		return errDNS
+	}
+	policy := o.policy()
+	if len(policy.zones) == 0 {
 		return errDNS
 	}
 	uf, tf := os.NewFile(3, "udp"), os.NewFile(4, "tcp")
@@ -90,8 +94,8 @@ func Worker() error {
 		}
 	}
 	regular := networkDNS(servers)
-	h := handler{opts: o, regular: regular, route: route}
-	h.recordings = newRecordings(o, regular)
+	h := handler{opts: policy, regular: regular, route: route}
+	h.recordings = newRecordings(policy.zones, regular)
 	if o.YouTube {
 		h.video = newVideo(ctx, regular, o, func(mode string) { _ = route(nil, mode) })
 	}

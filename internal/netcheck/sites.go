@@ -66,8 +66,7 @@ func publicDialer(resolve lookup, dial dialTCP) dialTCP {
 		if err != nil || port != "443" {
 			return nil, net.InvalidAddrError("invalid HTTPS endpoint")
 		}
-		names, err := core.Domains([]string{host})
-		if err != nil || len(names) != 1 || names[0] != host {
+		if !core.ValidDomain(host) {
 			return nil, net.InvalidAddrError("invalid HTTPS name")
 		}
 		ips, err := resolve(ctx, "ip4", host+".")

@@ -4,7 +4,6 @@ package core
 import (
 	"errors"
 	"fmt"
-	"net"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,7 +11,7 @@ import (
 )
 
 const (
-	Version         = "1.11.2"
+	Version         = "1.11.3"
 	EngineVersion   = "1.0.9"
 	FlowsealVersion = "2.0.0"
 	BundleID        = "org.vetra.community"
@@ -102,6 +101,23 @@ func (c Config) Equal(other Config) bool {
 var label = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 var tld = regexp.MustCompile(`^([a-z]{2,63}|xn--[a-z0-9-]{2,59})$`)
 
+// ValidDomain accepts one canonical lower-case hostname. User input is
+// normalized in Domains. Wire data and outbound dials must already be valid.
+func ValidDomain(name string) bool {
+	lastDot := strings.LastIndexByte(name, '.')
+	// The TLD requires letters or the xn-- prefix. IPv4 and IPv6 literals
+	// cannot match this grammar.
+	if lastDot <= 0 || len(name) > 253 || !tld.MatchString(name[lastDot+1:]) {
+		return false
+	}
+	for part := range strings.SplitSeq(name, ".") {
+		if !label.MatchString(part) {
+			return false
+		}
+	}
+	return true
+}
+
 func Domains(values []string) ([]string, error) {
 	if len(values) > 180 {
 		return nil, errors.New("В одном списке может быть до 180 доменов.")
@@ -110,14 +126,7 @@ func Domains(values []string) ([]string, error) {
 	seen := map[string]bool{}
 	for i, item := range values {
 		key := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(item)), ".")
-		pieces := strings.Split(key, ".")
-		bad := len(key) > 253 || len(pieces) < 2 || net.ParseIP(key) != nil || !tld.MatchString(pieces[len(pieces)-1])
-		for _, piece := range pieces {
-			if !label.MatchString(piece) {
-				bad = true
-			}
-		}
-		if bad {
+		if !ValidDomain(key) {
 			return nil, fmt.Errorf("Строка %d. Укажите домен без https://, пути и пробелов. Для кириллицы используйте Punycode.", i+1)
 		}
 		if !seen[key] {
@@ -129,7 +138,9 @@ func Domains(values []string) ([]string, error) {
 }
 func Matches(host string, rules []string) bool {
 	for _, s := range rules {
-		if host == s || strings.HasSuffix(host, "."+s) {
+		// Check the label boundary without allocating a new suffix per rule.
+		dot := len(host) - len(s) - 1
+		if host == s || (dot >= 0 && host[dot] == '.' && strings.HasSuffix(host, s)) {
 			return true
 		}
 	}

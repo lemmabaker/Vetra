@@ -48,7 +48,7 @@ func TestYouTubeNamesAndPreferences(t *testing.T) {
 func testYTHandler(t *testing.T, c core.Config, ask exchange) *handler {
 	t.Helper()
 	o := For(c)
-	h := &handler{regular: ask, opts: o, route: func([]netip.Addr, string) error { t.Error("youtube must not bypass profiles"); return nil }}
+	h := &handler{regular: ask, opts: o.policy(), route: func([]netip.Addr, string) error { t.Error("youtube must not bypass profiles"); return nil }}
 	h.video = newVideo(t.Context(), ask, o, nil)
 	return h
 }
@@ -276,6 +276,70 @@ func TestYouTubeAuxiliaryNamesVerifiedSeparately(t *testing.T) {
 		}
 	}
 }
+func TestYouTubePageAlternativesAndCache(t *testing.T) {
+	var asks, probes atomic.Int32
+	h := testYTHandler(t, core.Defaults(), func(_ context.Context, q dns.Question) (dns.Message, error) {
+		asks.Add(1)
+		if q.Name.String() != ytPage+"." {
+			t.Error("unnecessary alternate lookup")
+		}
+		return response(q, addr(q, "142.251.110.11", 50), addr(q, "142.251.110.12", 27),
+			addr(q, "142.251.110.13", 90), addr(q, "142.251.110.14", 85)), nil
+	})
+	h.video.tcp = func(_ context.Context, host string, ip netip.Addr) edgeResult {
+		probes.Add(1)
+		if host != ytPage || ip.As4()[3] > 13 {
+			t.Error("outside front-end probe budget")
+		}
+		if ip.As4()[3] == 12 {
+			return uncertain
+		}
+		return verified
+	}
+	h.video.quic = noCall(t)
+	for range 2 {
+		m := queryScoped(t, h, ytPage, dns.TypeA, false)
+		rows, ips := linked(m, question(ytPage, dns.TypeA))
+		if len(ips) != 2 || !slices.Contains(ips, netip.MustParseAddr("142.251.110.11")) ||
+			!slices.Contains(ips, netip.MustParseAddr("142.251.110.13")) {
+			t.Fatal("lost verified choices or included an unverified one", ips)
+		}
+		for _, record := range rows {
+			if record.Header.TTL > 27 || record.Header.Name.String() != ytPage+"." {
+				t.Fatal("wrong name or extended TTL")
+			}
+		}
+		m.Answers[0].Body.(*dns.AResource).A = [4]byte{}
+	}
+	if asks.Load() != 1 || probes.Load() != 3 {
+		t.Fatalf("repeated DNS or TLS: %d / %d", asks.Load(), probes.Load())
+	}
+}
+
+func TestYouTubePageDoesNotWaitForStalledAlternatives(t *testing.T) {
+	v := newVideo(t.Context(), nil, Options{YouTube: true}, nil)
+	slowDone := make(chan struct{})
+	v.tcp = func(ctx context.Context, host string, ip netip.Addr) edgeResult {
+		if ip.As4()[3] == 11 {
+			return verified
+		}
+		<-ctx.Done()
+		close(slowDone)
+		return timedOut
+	}
+	fast := netip.MustParseAddr("142.251.110.11")
+	start := time.Now()
+	got := v.checkFront(t.Context(), ytPage, []netip.Addr{fast, netip.MustParseAddr("142.251.110.12")})
+	if !slices.Equal(got, []netip.Addr{fast}) || time.Since(start) > 750*time.Millisecond {
+		t.Fatal("blocked on unresponsive secondary server", got)
+	}
+	select {
+	case <-slowDone:
+	case <-time.After(time.Second):
+		t.Fatal("remaining probe not stopped")
+	}
+}
+
 func TestYouTubeConcurrentAndCancelledChecks(t *testing.T) {
 	h := testYTHandler(t, core.Defaults(), simpleA)
 	var calls atomic.Int32
@@ -316,7 +380,7 @@ func TestMediaReplyDoesNotWaitForChecksAndHonorsWorkerExit(t *testing.T) {
 	session, stop := context.WithCancel(t.Context())
 	defer stop()
 	attempted := make(chan struct{}, 3)
-	v := newVideo(session, simpleA, h.opts, func(string) { t.Error("published after shutdown") })
+	v := newVideo(session, simpleA, h.opts.Options, func(string) { t.Error("published after shutdown") })
 	v.tcp = func(ctx context.Context, host string, ip netip.Addr) edgeResult {
 		attempted <- struct{}{}
 		<-ctx.Done()
@@ -354,6 +418,28 @@ func TestMediaReplyDoesNotWaitForChecksAndHonorsWorkerExit(t *testing.T) {
 	}
 }
 
+func TestYouTubeCacheExpiryAndPressure(t *testing.T) {
+	v := newVideo(t.Context(), nil, Options{YouTube: true}, nil)
+	old := &videoEntry{expires: time.Now().Add(-time.Second)}
+	v.cache["old"] = old
+	if e, fresh := v.reserve("old"); !fresh || e == old {
+		t.Fatal("expired address reused")
+	}
+	for i := range 95 {
+		v.cache[string(rune(i))] = &videoEntry{expires: time.Now().Add(time.Minute)}
+	}
+	if e, fresh := v.reserve("another"); e != nil || fresh {
+		t.Fatal("cache exceeded its bound")
+	}
+	v.cache["V"] = old
+	if e, fresh := v.reserve("another"); e == nil || !fresh || len(v.cache) != 96 || v.cache["V"] != nil {
+		t.Fatal("expired entry blocked new lookup")
+	}
+	if again, fresh := v.reserve("old"); again == nil || fresh {
+		t.Fatal("discarded pending lookup")
+	}
+}
+
 func TestYouTubeCacheIsBounded(t *testing.T) {
 	h := testYTHandler(t, core.Defaults(), simpleA)
 	v := h.video
@@ -373,7 +459,7 @@ func TestYouTubeCacheIsBounded(t *testing.T) {
 	if m := queryScoped(t, h, goodEdge, dns.TypeA, true); len(m.Answers) != 1 {
 		t.Fatal("saturated resolver lost a media address")
 	}
-	if core.Matches(hintEdge, h.opts.Domains()) {
+	if core.Matches(hintEdge, h.opts.zones) {
 		t.Fatal("preconnect hint registered as a playback target")
 	}
 }

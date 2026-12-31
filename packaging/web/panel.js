@@ -71,9 +71,8 @@ function applyTheme(){
   icon($('theme'),theme==='dark'?'sun':'moon');
   $('theme').setAttribute('aria-label',theme==='dark'?'Включить светлую тему':'Включить тёмную тему');
   all('[data-theme-choice]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.themeChoice===wanted)));
-  ribbon($('hero').dataset.phase,theme,page==='home');
 }
-themeQuery.addEventListener('change',applyTheme);
+themeQuery.addEventListener('change',()=>{applyTheme();syncRibbon()});
 $('theme').onclick=()=>post('theme',{value:dark()?'light':'dark'});
 all('[data-theme-choice]').forEach(n=>n.onclick=()=>post('theme',{value:n.dataset.themeChoice}));
 // The Kick switch belongs to the native menu. It is never a pending panel edit.
@@ -98,6 +97,22 @@ function openPage(target,force=false){
   render();
 }
 all('[data-open]').forEach(n=>n.addEventListener('click',()=>openPage(n.dataset.open)));
+function activeHint(s){
+  if(s.dnsIssue)return s.dnsIssue;
+  const checks=s.report?.checks||[];
+  if(checks.some(x=>!x.ok&&!x.ignored))return 'Есть ошибки. Нажмите на сервис, чтобы узнать причину.';
+  if(s.stage==='check'&&!checks.length)return 'Проверяю доступность сервисов…';
+  if(s.config.twitch2K&&(s.twitchRoute==='fallback'||s.twitchAPIRoute==='fallback'))
+    return 'Twitch 2K временно недоступен. Проверьте «Стратегию».';
+  if(frame.kickModule&&s.kickRoute==='busy')return 'Порт 443 занят. Kick работает без Nym.';
+  if(frame.kickModule&&s.kickRoute==='armed'){
+    const twitch=s.config.twitch2K?'Twitch 2K. ':s.config.twitchHD?'Twitch HD. ':'';
+    return twitch+'Для сайта и API Kick включён маршрут через Nym.';
+  }
+  if(s.config.twitch2K)return 'Twitch 2K включён. Видео идёт напрямую.';
+  if(s.config.twitchHD)return 'Twitch HD включён. Видео и чат идут напрямую.';
+  return 'Трафик идёт напрямую с этого Mac.';
+}
 function phaseCopy(s){
   if(frame.busy==='enable')return ['Включение',s.installed?'Проверяю сетевой интерфейс…':'Подтвердите запуск службы в системном окне macOS.','starting'];
   if(frame.busy==='stop'||s.phase==='stopping')return ['Выключение','Снимаю сетевые правила…','stopping'];
@@ -109,16 +124,27 @@ function phaseCopy(s){
     if(s.stage==='preview')return ['Проба YouTube','Обновите ролик и попробуйте перемотку. Если видео идёт, нажмите «Оставить».','active'];
     if(frame.busy==='try-video')return ['Проба YouTube','Переключаю профиль видеосерверов…','starting'];
     if(['scan','confirm'].includes(s.stage))return ['Идёт подбор',s.stage==='confirm'?'Проверяю результат ещё раз.':'Проверяю вариант '+s.attempt+' из '+s.total+'. Можно отменить в любой момент.','scan'];
-    const report=s.report?.checks||[],failed=report.filter(x=>!x.ok&&!x.ignored);
-    const msg=s.dnsIssue|| (failed.length?'Есть ошибки. Нажмите на сервис, чтобы узнать причину.':s.stage==='check'&&!report.length?'Проверяю доступность сервисов…':s.config.twitch2K?(s.twitchRoute==='fallback'||s.twitchAPIRoute==='fallback'?'Twitch 2K временно недоступен. Проверьте «Стратегию».':'Twitch 2K включён. Видео идёт напрямую.'):s.config.twitchHD?'Twitch HD включён. Видео и чат идут напрямую.':'Трафик идёт напрямую с этого Mac.');
-    return ['Обход включён',msg,'active'];
+    return ['Обход включён',activeHint(s),'active'];
   }
   return ['Обход выключен',s.installed?'Сайты открываются напрямую, без обработки трафика.':'macOS запросит разрешение администратора на этот сеанс.','off'];
 }
+let panelShown=true,clockTimer=0;
+const homeVisible=()=>panelShown&&!document.hidden&&page==='home';
+function syncRibbon(){
+  ribbon($('hero').dataset.phase,document.documentElement.dataset.theme,homeVisible());
+}
+function syncDisplay(){syncRibbon();updateClock()}
+window.vetraVisibility=shown=>{if(panelShown!==shown){panelShown=shown;syncDisplay()}};
+document.addEventListener('visibilitychange',syncDisplay);
 function updateClock(){
   const s=state(),el=$('duration');
   el.hidden=!s?.since||s.phase!=='active'||page!=='home';
-  if(el.hidden)return;
+  if(el.hidden||!homeVisible()){
+    if(clockTimer)clearInterval(clockTimer);
+    clockTimer=0;
+    return;
+  }
+  if(!clockTimer)clockTimer=setInterval(updateClock,1000);
   if(s.stage==='preview'){
     const left=Math.max(0,Math.ceil((s.trialUntil-Date.now())/1000));
     $('trialClock').textContent=left?'Верну прежний профиль через '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):'Возвращаю прежний профиль…';
@@ -128,7 +154,6 @@ function updateClock(){
   const sec=Math.max(0,Math.floor((Date.now()-s.since)/1000));
   el.textContent=[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
-setInterval(()=>{if(!document.hidden)updateClock()},1000);
 function buildChecks(sites=[]){
   const next=JSON.stringify(sites);if(watchKey===next)return;
   watchKey=next;
@@ -226,7 +251,7 @@ function renderHome(s,busy){
   if($('title').textContent!==title)$('title').textContent=title;
   if($('subtitle').textContent!==subtitle)$('subtitle').textContent=subtitle;
   $('hero').dataset.phase=phase;
-  ribbon(phase,document.documentElement.dataset.theme,page==='home');
+  syncRibbon();
   const label=frame.repair?'Восстановить':!s.enabled&&s.phase==='failed'?'Повторить':s.enabled?'Выключить':'Включить';
   $('power').querySelector('span').textContent=label;
   $('power').disabled=busy||['starting','stopping'].includes(s.phase);

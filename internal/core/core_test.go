@@ -324,3 +324,25 @@ func TestBackgroundKickPreference(t *testing.T) {
 		t.Fatal("unrelated names")
 	}
 }
+
+func TestCanonicalNamesAndSuffixBoundaries(t *testing.T) {
+	for _, raw := range []string{"a.example", "a.example.", "EXAMPLE.COM", " example.com", "a.example..", "127.0.0.1", "::1", "xn--abcd.xn--p1ai", "a..example", "a.xn--x-", "a.b.c", strings.Repeat("x", 63) + ".example"} {
+		names, err := Domains([]string{raw})
+		if ValidDomain(raw) != (err == nil && len(names) == 1 && names[0] == raw) {
+			t.Errorf("canonical domain differs from list validation for %q", raw)
+		}
+	}
+	suffixes := []string{"kick.com", "web.kick.com", strings.Repeat("x", 63) + ".example"}
+	for _, rule := range suffixes {
+		rules := []string{rule}
+		for _, host := range []string{"", rule, "a." + rule, "deep.a." + rule, "not" + rule, rule + ".other", rule + "."} {
+			want := host == rule || strings.HasSuffix(host, "."+rule)
+			if Matches(host, rules) != want {
+				t.Fatalf("host %q, rule %q", host, rule)
+			}
+		}
+	}
+	if a := testing.AllocsPerRun(100, func() { _ = Matches("no.match.test", suffixes) }); a != 0 {
+		t.Errorf("allocated %v times while matching rules", a)
+	}
+}

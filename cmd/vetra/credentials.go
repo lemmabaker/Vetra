@@ -201,6 +201,12 @@ func (b *bridge) commitProxy(ctx context.Context, profile telegram.Profile, a *l
 		return ctx.Err()
 	}
 	previous := b.prefs
+	// Restoring the already committed profile changes no preferences. Avoid
+	// another synchronous write of both the settings and the SOCKS secret.
+	if a.restoring && !fresh && next != "" && next == old && previous.ResumeTelegram &&
+		previous.Telegram != nil && *previous.Telegram == profile {
+		return nil
+	}
 	p := previous
 	p.Telegram = &profile
 	p.RememberSSH = next != ""

@@ -4,4 +4,4 @@ package kick
 
 const Available = false
 
-func nativeStart(byte) {}
+func nativeStart() {}

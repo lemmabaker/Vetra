@@ -17,6 +17,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	dns "golang.org/x/net/dns/dnsmessage"
@@ -61,8 +62,6 @@ func (o Options) Domains() []string {
 				names = append(names, host)
 			}
 		}
-	}
-	if o.Direct {
 		for _, h := range core.RecordingHosts() {
 			if slices.Contains(o.Recordings, h) && !core.Matches(h, o.Include) {
 				names = append(names, h)
@@ -90,9 +89,43 @@ func (o Options) Domains() []string {
 
 type exchange func(context.Context, dns.Question) (dns.Message, error)
 
+// Only one request per resolver checks an edge and updates its cache.
+// Expired waiters release their DNS worker without waiting for that network
+// call or starting a duplicate lookup. A zero value is ready to use.
+type lookupGate struct {
+	once sync.Once
+	slot chan struct{}
+}
+
+func (g *lookupGate) enter(ctx context.Context) bool {
+	g.once.Do(func() { g.slot = make(chan struct{}, 1) })
+	select {
+	case g.slot <- struct{}{}:
+		if ctx.Err() == nil {
+			return true
+		}
+		g.leave()
+	case <-ctx.Done():
+	}
+	return false
+}
+
+func (g *lookupGate) leave() { <-g.slot }
+
+// A worker handles one configuration. Build its suffix list once, before
+// starting TCP and UDP handlers. Never accept this derived list over IPC.
+type resolverPolicy struct {
+	Options
+	zones []string
+}
+
+func (o Options) policy() resolverPolicy {
+	return resolverPolicy{Options: o, zones: o.Domains()}
+}
+
 type handler struct {
 	recordings map[string]*streamResolver
-	opts       Options
+	opts       resolverPolicy
 	regular    exchange
 	video      *videoResolver
 	preview    *previewResolver
@@ -281,6 +314,19 @@ func altDNS(server string) exchange {
 	}
 }
 
+// All callers have already selected public IPv4 addresses for the original
+// name. Construct fresh records so response filtering cannot alter the cache.
+func addressAnswer(q dns.Question, ttl uint32, ips ...netip.Addr) dns.Message {
+	rows := make([]dns.Resource, len(ips))
+	for i, ip := range ips {
+		rows[i] = dns.Resource{
+			Header: dns.ResourceHeader{Name: q.Name, Type: dns.TypeA, Class: dns.ClassINET, TTL: ttl},
+			Body:   &dns.AResource{A: ip.As4()},
+		}
+	}
+	return dns.Message{Header: dns.Header{Response: true}, Questions: []dns.Question{q}, Answers: rows}
+}
+
 // Accept records on the actual CNAME chain, never addresses from the
 // authority or additional sections. Returning the terminal address with the
 // shortest TTL avoids re-querying an alias via the original failing resolver.
@@ -372,7 +418,7 @@ func (h *handler) answer(ctx context.Context, raw []byte, tcp bool) []byte {
 		}
 		return data
 	}
-	if q.Class != dns.ClassINET || !core.Matches(host, h.opts.Domains()) {
+	if q.Class != dns.ClassINET || !core.Matches(host, h.opts.zones) {
 		return pack(dns.RCodeRefused)
 	}
 	// Supplemental DNS domains include subdomains on macOS, while an
@@ -386,7 +432,7 @@ func (h *handler) answer(ctx context.Context, raw []byte, tcp bool) []byte {
 		// SRV and TXT service selectors can begin with underscores.
 		validated = strings.ReplaceAll(host, "_", "a")
 	}
-	if _, err := core.Domains([]string{validated}); err != nil {
+	if !core.ValidDomain(validated) {
 		return pack(dns.RCodeRefused)
 	}
 	switch q.Type {

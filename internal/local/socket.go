@@ -89,14 +89,24 @@ type Handler func(context.Context, core.Request) core.Response
 // user may not change routing, reset settings, or read the domain lists.
 // The CLI can still display whether a session is up and which version it is.
 func panelClient(conn *net.UnixConn, panel Panel) bool {
+	return hasPID(conn, panel.PID) && panel.Alive()
+}
+
+// SameUserProcess verifies both ends of a private child link using kernel
+// credentials. A socket file or a guessed process ID alone is insufficient.
+func SameUserProcess(conn *net.UnixConn, pid int) bool {
+	return validate(conn, os.Geteuid()) == nil && hasPID(conn, pid)
+}
+
+func hasPID(conn *net.UnixConn, want int) bool {
 	raw, err := conn.SyscallConn()
-	if err != nil || panel.PID < 2 {
+	if err != nil || want < 2 {
 		return false
 	}
 	var pid int
 	var e error
 	err = raw.Control(func(fd uintptr) { pid, e = peerPID(int(fd)) })
-	return err == nil && e == nil && pid == panel.PID && panel.Alive()
+	return err == nil && e == nil && pid == want
 }
 
 func Serve(ctx context.Context, l *net.UnixListener, owner int, panel Panel, handle Handler) error {

@@ -3,6 +3,7 @@ package packet
 import (
 	"errors"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -146,5 +147,69 @@ func TestKickReservationAlwaysScopedToActiveDelivery(t *testing.T) {
 	d.active.Store(false)
 	if e.KickRoute() != "" {
 		t.Fatal("stale DNS registration")
+	}
+}
+
+// An active stream sends repeated notifications for the same CDN address.
+// Record the cost of refreshing only its lifetime on an already-warm table.
+func BenchmarkDirectRenew(b *testing.B) {
+	for _, size := range []int{32, 512} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			table := directTable{fixed: skipAddresses, replace: func(string) error { return nil }}
+			now := time.Unix(1000, 0)
+			edge := netip.MustParseAddr("52.85.154.15")
+			ip := edge
+			for i := 0; i < size; i++ {
+				if err := table.refresh([]netip.Addr{ip}, now); err != nil {
+					b.Fatal(err)
+				}
+				ip = ip.Next()
+			}
+			table.replace = func(string) error { b.Fatal("unexpected PF update"); return nil }
+			now = now.Add(time.Minute)
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := table.refresh([]netip.Addr{edge}, now); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestDirectTableRenewalIsAtomic(t *testing.T) {
+	now := time.Unix(1000, 0)
+	a := netip.MustParseAddr("52.85.154.15")
+	b := a.Next()
+	updates := 0
+	var fail bool
+	table := directTable{fixed: skipAddresses, replace: func(string) error {
+		updates++
+		if fail {
+			return errors.New("temporary error")
+		}
+		return nil
+	}}
+	if err := table.refresh([]netip.Addr{a, b}, now); err != nil {
+		t.Fatal(err)
+	}
+	before := table.pruneAt
+	if err := table.refresh([]netip.Addr{a, netip.MustParseAddr("::1")}, now.Add(time.Minute)); err == nil || table.entries[a] != before || table.pruneAt != before {
+		t.Fatal("invalid batch modified a lease")
+	}
+	if err := table.refresh([]netip.Addr{a, a}, now.Add(2*time.Minute)); err != nil || updates != 1 || !table.entries[a].After(before) {
+		t.Fatal("renewal wrote to PF", err)
+	}
+	fail = true
+	current := table.entries[a]
+	if err := table.refresh([]netip.Addr{a}, before); err == nil || len(table.entries) != 2 || table.entries[a] != current || table.pruneAt != before {
+		t.Fatal("failed replacement changed active entries")
+	}
+	fail = false
+	if err := table.refresh(nil, before); err != nil || len(table.entries) != 1 || table.entries[a] != current || table.pruneAt != current {
+		t.Fatal("did not prune exactly one expired edge")
+	}
+	if err := table.refresh(nil, current); err != nil || len(table.entries) != 0 || !table.pruneAt.IsZero() {
+		t.Fatal("stale expiration")
 	}
 }
